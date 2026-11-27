@@ -1,4 +1,5 @@
 const KINDS: Array<[RegExp, string]> = [
+  [/claude[\s_-]*desktop/i, 'claude'],
   [/claude[\s_-]*code/i, 'claude-code'],
   [/claude/i, 'claude'],
   [/cursor/i, 'cursor'],
@@ -54,7 +55,7 @@ export function normalizeAgent(raw: string | undefined | null): string {
 }
 
 const PRETTY: Record<string, string> = {
-  claude: 'Claude',
+  claude: 'Claude Desktop',
   'claude-code': 'Claude Code',
   cursor: 'Cursor',
   gemini: 'Gemini CLI',

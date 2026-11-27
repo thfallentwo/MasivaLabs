@@ -451,10 +451,21 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         args: ['-y', 'synergy-mcp', 'serve', '--root', root],
         env: { SYNERGY_AGENT: ag },
       });
+      const claudeDesktopConfigPath =
+        process.platform === 'win32'
+          ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
+          : process.platform === 'darwin'
+            ? path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+            : path.join(os.homedir(), '.config', 'Claude', 'claude_desktop_config.json');
+
       return json(res, 200, {
         root,
         antigravity: { configPath: '~/.gemini/antigravity/mcp_config.json', json: { mcpServers: { synergy: entry('antigravity') } } },
         cursor: { configPath: '.cursor/mcp.json', json: { mcpServers: { synergy: entry('cursor') } } },
+        claudeDesktop: {
+          configPath: claudeDesktopConfigPath,
+          json: { mcpServers: { synergy: entry('claude') } },
+        },
         claudeCode: {
           command: `claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y synergy-mcp serve --root "${root}"`,
         },
@@ -751,13 +762,24 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/api/roles/delete') return json(res, 200, { deleted: activeSvc.deleteRole(Number(body.id)) });
     if (p === '/api/mcp/install') {
       const client = String(body.client ?? '').trim().toLowerCase();
-      if (client !== 'antigravity' && client !== 'cursor') {
-        return json(res, 400, { error: 'desteklenen istemci: antigravity veya cursor' });
+      if (client !== 'antigravity' && client !== 'cursor' && client !== 'claude' && client !== 'claude-desktop') {
+        return json(res, 400, { error: 'desteklenen istemci: antigravity, cursor veya claude' });
       }
-      const configPath =
-        client === 'antigravity'
-          ? path.join(os.homedir(), '.gemini', 'antigravity', 'mcp_config.json')
-          : path.join(activeSvc.root, '.cursor', 'mcp.json');
+      let configPath = '';
+      let agentKey = client;
+      if (client === 'antigravity') {
+        configPath = path.join(os.homedir(), '.gemini', 'antigravity', 'mcp_config.json');
+      } else if (client === 'cursor') {
+        configPath = path.join(activeSvc.root, '.cursor', 'mcp.json');
+      } else {
+        agentKey = 'claude';
+        configPath =
+          process.platform === 'win32'
+            ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
+            : process.platform === 'darwin'
+              ? path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+              : path.join(os.homedir(), '.config', 'Claude', 'claude_desktop_config.json');
+      }
       let cur: Record<string, any> = {};
       try {
         if (fs.existsSync(configPath)) {
@@ -773,7 +795,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         synergy: {
           command: 'npx',
           args: ['-y', 'synergy-mcp', 'serve', '--root', activeSvc.root],
-          env: { SYNERGY_AGENT: client },
+          env: { SYNERGY_AGENT: agentKey },
         },
       };
       fs.mkdirSync(path.dirname(configPath), { recursive: true });

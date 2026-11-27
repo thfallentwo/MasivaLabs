@@ -516,7 +516,7 @@ export function renderPopovers() {
     pop.innerHTML = `
       <div class="card" style="margin:2px">
         <div style="font-weight:600;font-size:13px">Aktif Runnable Ajan Yok</div>
-        <div style="font-size:12px;color:var(--text-muted)">Antigravity ve Cursor IDE MCP dinleyicisidir. Doğrudan yanıt için Codex/Gemini/Claude CLI oturumu açın, API anahtarı ekleyin veya Ollama başlatın.</div>
+        <div style="font-size:12px;color:var(--text-muted)">Antigravity, Cursor ve Claude Desktop IDE/Masaüstü MCP istemcileridir. Doğrudan yanıt için Codex/Gemini CLI oturumu açın, API anahtarı ekleyin veya Ollama başlatın.</div>
         <button type="button" class="btn btn-primary" data-view="agents">Ajan Bağla & MCP Kur</button>
       </div>
     `;

@@ -155,6 +155,8 @@ export function agentDisplay(slug) {
   if (custom) return custom;
   const hit = store.catalog.find((a) => a.agent === slug);
   if (hit) return hit.display;
+  if (slug === 'claude') return 'Claude Desktop';
+  if (slug === 'claude-code') return 'Claude Code';
   if (slug === 'openai') return 'OpenAI (GPT)';
   if (slug === 'human') return 'Sen';
   return slug || 'Ajan';

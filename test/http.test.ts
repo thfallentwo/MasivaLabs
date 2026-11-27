@@ -323,6 +323,10 @@ describe('dashboard server', () => {
     expect(installRes.ok).toBe(true);
     expect(installRes.configPath).toContain('.cursor');
 
+    const claudeInstall = await (await postJson(base, '/api/mcp/install', { client: 'claude' }, h)).json();
+    expect(claudeInstall.ok).toBe(true);
+    expect(claudeInstall.configPath).toContain('claude_desktop_config.json');
+
     const skRes = await (await postJson(base, '/api/skills/create', { name: 'api-helper', description: 'API helper skill', agent: 'deepseek' }, h)).json();
     expect(skRes.skills.some((s: any) => s.name === 'api-helper' && s.agent === 'deepseek')).toBe(true);
 
@@ -412,6 +416,7 @@ describe('dashboard server', () => {
 
     const mcpSetup = await (await fetch(base + '/api/mcp/setup')).json();
     expect(mcpSetup.antigravity.json.mcpServers.synergy.env.SYNERGY_AGENT).toBe('antigravity');
+    expect(mcpSetup.claudeDesktop.json.mcpServers.synergy.env.SYNERGY_AGENT).toBe('claude');
     expect(mcpSetup.codex.toml).toContain('SYNERGY_AGENT = "codex"');
 
     // Orchestration validation + sync unconfigured error handling

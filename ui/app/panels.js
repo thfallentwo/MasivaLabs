@@ -46,6 +46,8 @@ const AGENT_API_PROVIDER_MAP = {
 const AGENT_MCP_KEY_MAP = {
   antigravity: 'antigravity',
   cursor: 'cursor',
+  claude: 'claudeDesktop',
+  'claude-desktop': 'claudeDesktop',
   'claude-code': 'claudeCode',
   codex: 'codex',
   gemini: 'gemini',
@@ -554,25 +556,41 @@ function renderAgentsView() {
 
           let drawerHtml = '';
           if (isExpanded) {
-            if (a.capability === 'mcp_ide') {
+            if (a.capability === 'mcp_ide' || a.agent === 'claude') {
               const snip = getAgentMcpSnippet(a.agent);
+              const isClaude = a.agent === 'claude';
               drawerHtml = `
                 <div class="agent-cfg-drawer">
-                  <div class="muted-sub">MCP Dosyası: <code>${escapeHtml(snip.path)}</code></div>
+                  <div class="muted-sub">${isClaude ? 'Claude Desktop Yapılandırma Dosyası' : 'MCP Dosyası'}: <code>${escapeHtml(snip.path)}</code></div>
                   <pre class="mono-box">${escapeHtml(snip.text || 'MCP yapılandırması yükleniyor...')}</pre>
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
                     ${
-                      a.agent === 'antigravity' || a.agent === 'cursor'
+                      a.agent === 'antigravity' || a.agent === 'cursor' || a.agent === 'claude'
                         ? `<button type="button" class="btn btn-primary" data-install-mcp="${escapeHtml(a.agent)}">Otomatik Bağla (1-Tık)</button>`
                         : ''
                     }
                     <button type="button" class="btn" data-copy-encoded="${encodeURIComponent(snip.text)}">MCP Yapılandırmasını Kopyala</button>
-                    <button type="button" class="btn" data-open-agent="${escapeHtml(a.agent)}">Editörü Aç</button>
+                    <button type="button" class="btn" data-open-agent="${escapeHtml(a.agent)}">${isClaude ? 'Claude Desktop Aç' : 'Editörü Aç'}</button>
                   </div>
                   <div class="behavior-row">
                     <input type="text" class="field" data-agent-behavior="${escapeHtml(a.agent)}" placeholder="${escapeHtml(a.display)} için davranış notu..." value="${escapeHtml(pref.behavior || '')}" />
                     <button type="button" class="btn" data-save-agent-behavior="${escapeHtml(a.agent)}">Kaydet</button>
                   </div>
+                  ${
+                    isClaude
+                      ? `
+                    <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle)">
+                      <div class="row-between" style="margin-bottom:6px">
+                        <span class="muted-sub">Veya Doğrudan Anthropic API Anahtarı (Opsiyonel)</span>
+                        ${configuredKey ? `<span class="sub-chip active">${lucideIcon('check')} ${escapeHtml(configuredKey.masked)}</span>` : ''}
+                      </div>
+                      <div class="behavior-row">
+                        <input type="password" class="field" id="api-key-input" data-agent-apikey-input="${escapeHtml(provider)}" placeholder="${escapeHtml(a.display)} API anahtarı" />
+                        <button type="button" class="btn btn-primary" data-save-agent-apikey="${escapeHtml(provider)}">Anahtarı Kaydet</button>
+                      </div>
+                    </div>`
+                      : ''
+                  }
                 </div>
               `;
             } else {
