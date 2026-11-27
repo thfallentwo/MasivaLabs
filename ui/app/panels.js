@@ -1,5 +1,6 @@
 import { mountCanvas } from './canvas.js';
 import { renderCustomSelect } from './customSelect.js';
+import { mountDesignStudio } from './designStudio.js';
 import { escapeHtml } from './markdown.js';
 import {
   FONTS,
@@ -293,6 +294,11 @@ export function getSessionRollups() {
   };
 }
 
+function baseFileLabel(p) {
+  if (!p) return '';
+  return String(p).replace(/\\/g, '/').split('/').pop() || String(p);
+}
+
 function renderSessionCard(r, isBound) {
   const added = Number(r.added || 0);
   const removed = Number(r.removed || 0);
@@ -301,6 +307,7 @@ function renderSessionCard(r, isBound) {
   const netLabel = net >= 0 ? `NET +${net}` : `NET ${net}`;
   const subState = r.working ? 'working...' : 'idle';
   const sum = r.lastLabel || r.title || r.finalText || (r.working ? 'İşlem sürüyor…' : 'Hazır');
+  const shortFile = baseFileLabel(r.lastFile);
   return `
     <div class="live-agent-row ${netCls}${r.working ? ' is-working' : ''}">
       <div class="live-agent-head">
@@ -317,8 +324,8 @@ function renderSessionCard(r, isBound) {
         <span>+${added.toLocaleString('en-US')}</span>
         <span>-${removed.toLocaleString('en-US')}</span>
       </div>
-      <div class="live-agent-summary">${escapeHtml(String(sum).slice(0, 140))}</div>
-      ${r.lastFile ? `<div class="live-agent-meta"><span class="live-agent-file mono-text">${escapeHtml(r.lastFile)}</span></div>` : ''}
+      <div class="live-agent-summary">${escapeHtml(String(sum).slice(0, 120))}</div>
+      ${shortFile ? `<div class="live-agent-meta"><span class="live-agent-file mono-text" title="${escapeHtml(shortFile)}">${escapeHtml(shortFile)}</span></div>` : ''}
       <div class="live-agent-actions">
         ${
           isBound
@@ -341,6 +348,7 @@ function renderLiveTab() {
       const net = added - removed;
       const netCls = net > 0 || (added > 0 && removed === 0) ? 'is-net-pos' : net < 0 || removed > added ? 'is-net-neg' : '';
       const netLabel = net >= 0 ? `NET +${net}` : `NET ${net}`;
+      const shortFile = baseFileLabel(a.last_file);
       return `
     <div class="live-agent-row ${netCls}${working ? ' is-working' : ''}">
       <div class="live-agent-head">
@@ -357,8 +365,8 @@ function renderLiveTab() {
         <span>+${added.toLocaleString('en-US')}</span>
         <span>-${removed.toLocaleString('en-US')}</span>
       </div>
-      <div class="live-agent-summary">${escapeHtml(String(a.last_summary || (working ? 'Görev üzerinde çalışıyor' : 'Hazır')).slice(0, 140))}</div>
-      ${a.last_file ? `<div class="live-agent-meta"><span class="live-agent-file mono-text">${escapeHtml(a.last_file)}</span></div>` : ''}
+      <div class="live-agent-summary">${escapeHtml(String(a.last_summary || (working ? 'Görev üzerinde çalışıyor' : 'Hazır')).slice(0, 120))}</div>
+      ${shortFile ? `<div class="live-agent-meta"><span class="live-agent-file mono-text" title="${escapeHtml(shortFile)}">${escapeHtml(shortFile)}</span></div>` : ''}
     </div>`;
     });
 
@@ -564,11 +572,80 @@ function renderFilesTab() {
   `;
 }
 
-export function renderRightPanel() {
+let cleanupRightCanvas = null;
+let savedRightCanvasOpts = {};
+
+function disposeRightCanvas() {
+  if (cleanupRightCanvas) {
+    cleanupRightCanvas();
+    cleanupRightCanvas = null;
+  }
+}
+
+export function renderRightCanvasTab(body, opts = {}) {
+  const merged = { ...savedRightCanvasOpts, ...opts };
+  if (opts.onSendCanvasImage || opts.onSendDesignPrompt) savedRightCanvasOpts = merged;
+  const { onSendCanvasImage, onSendDesignPrompt } = merged;
+  const sub = store.canvasSubTab === 'code' || store.canvasSubTab === 'sketch' ? store.canvasSubTab : 'design';
+  const codeDoc = store.activeCodeDoc || { title: 'snippet.js', lang: 'javascript', code: '' };
+
+  if (sub === 'sketch' && body.dataset.mountedRpCanvas === 'sketch' && body.querySelector('.canvas-studio')) {
+    return;
+  }
+
+  disposeRightCanvas();
+  body.innerHTML = `
+    <div class="rp-canvas-shell">
+      <div class="cust-tabs" style="margin-bottom:10px">
+        <button type="button" class="cust-tab-btn${sub === 'design' ? ' active' : ''}" data-canvas-sub="design">Design</button>
+        <button type="button" class="cust-tab-btn${sub === 'code' ? ' active' : ''}" data-canvas-sub="code">Code</button>
+        <button type="button" class="cust-tab-btn${sub === 'sketch' ? ' active' : ''}" data-canvas-sub="sketch">Sketch</button>
+      </div>
+      <div id="rp-canvas-mount" class="rp-canvas-mount"></div>
+    </div>
+  `;
+  const mount = body.querySelector('#rp-canvas-mount');
+  if (!mount) return;
+
+  if (sub === 'design') {
+    body.dataset.mountedRpCanvas = 'design';
+    cleanupRightCanvas = mountDesignStudio(mount, {
+      onSyncPrompt: (doc) => {
+        if (typeof onSendDesignPrompt === 'function') onSendDesignPrompt(doc);
+      },
+    });
+    return;
+  }
+
+  if (sub === 'code') {
+    body.dataset.mountedRpCanvas = 'code';
+    mount.innerHTML = `
+      <div class="code-studio">
+        <div class="row-between" style="margin-bottom:8px;gap:8px">
+          <span class="agent-badge mono-text">${escapeHtml(codeDoc.title || 'code')} · ${escapeHtml(codeDoc.lang || 'text')}</span>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="sub-chip" id="btn-code-copy">Kopyala</button>
+            <button type="button" class="btn btn-primary" id="btn-code-send">Sohbete Gönder</button>
+          </div>
+        </div>
+        <textarea id="code-studio-editor" class="field mono-text code-studio-editor" spellcheck="false" placeholder="Sohbetteki herhangi bir kod bloğundan 'Code\\'da Aç' butonuna bas veya buraya kod yaz...">${escapeHtml(codeDoc.code || '')}</textarea>
+      </div>
+    `;
+    return;
+  }
+
+  body.dataset.mountedRpCanvas = 'sketch';
+  cleanupRightCanvas = mountCanvas(mount, onSendCanvasImage);
+}
+
+export function renderRightPanel(opts = {}) {
   const panel = document.getElementById('right-panel');
   const body = document.getElementById('right-panel-body');
   const toggleBtn = document.getElementById('btn-right-toggle');
   if (!panel || !body) return;
+
+  const w = Math.max(320, Math.min(Math.round(window.innerWidth * 0.72), Number(store.rightPanelWidth) || 380));
+  panel.style.setProperty('--rp-w', `${w}px`);
 
   panel.setAttribute('aria-hidden', store.rightPanelOpen ? 'false' : 'true');
   panel.classList.toggle('is-open', Boolean(store.rightPanelOpen));
@@ -583,6 +660,14 @@ export function renderRightPanel() {
   });
 
   if (!store.rightPanelOpen) return;
+
+  if (tab === 'canvas') {
+    renderRightCanvasTab(body, opts);
+    return;
+  }
+
+  disposeRightCanvas();
+  delete body.dataset.mountedRpCanvas;
 
   if (tab === 'memory') {
     body.innerHTML = renderMemoryTab();
@@ -1424,6 +1509,17 @@ function renderCustomizationView() {
                 <div class="card-desc">${escapeHtml(r.description || 'Özel ajan görevi')}</div>
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                ${
+                  isTranslator
+                    ? renderCustomSelect({
+                        id: 'prompt-lang-select',
+                        name: 'promptLang',
+                        value: store.promptLang || 'en',
+                        options: LANG_OPTIONS,
+                        placeholder: 'Hedef Dil',
+                      })
+                    : ''
+                }
                 ${renderCustomSelect({
                   id: `role-assign-${r.id}`,
                   name: `role-assign-${r.id}`,
@@ -1513,8 +1609,63 @@ function renderCustomizationView() {
       <div class="cust-tabs">
         <button type="button" class="cust-tab-btn${tab === 'tasks' ? ' active' : ''}" data-cust-tab="tasks">${lucideIcon('tasks')} Görevler (Tasks)</button>
         <button type="button" class="cust-tab-btn${tab === 'skills' ? ' active' : ''}" data-cust-tab="skills">${lucideIcon('cpu')} Yetenekler (Skills)</button>
+        <button type="button" class="cust-tab-btn" data-open-plugins="1">${lucideIcon('sliders')} Plugins</button>
       </div>
       ${tab === 'tasks' ? tasksHtml : skillsHtml}
+    </div>
+  `;
+}
+
+function renderPluginsView() {
+  const q = (store.pluginsQuery || '').trim().toLowerCase();
+  const designPlugin = {
+    id: 'design',
+    name: 'Design',
+    version: 'v1.0',
+    desc: 'Sohbette /design komutuyla canlı CSS tasarım üretir; sağ panelde boyutlandırılabilir, taşınabilir ve renk/metin düzenlenebilir Design Studio açar.',
+  };
+  const showDesign = !q || `${designPlugin.name} ${designPlugin.desc}`.toLowerCase().includes(q);
+  return `
+    <div class="plugins-modal-shell">
+      <div class="plugins-modal-head">
+        <div class="custom-searchbar plugins-searchbar">
+          ${lucideIcon('search')}
+          <input id="plugins-search-input" placeholder="Plugin ara..." value="${escapeHtml(store.pluginsQuery || '')}" autocomplete="off" />
+          ${q ? '<button type="button" class="custom-searchbar-clear" data-clear-input="plugins-search-input">×</button>' : ''}
+        </div>
+        <button type="button" class="plugin-add-disabled" disabled title="Yeni plugin yükleme yakında">+</button>
+      </div>
+      <div class="plugins-grid">
+        ${
+          showDesign
+            ? `
+          <div class="plugin-card">
+            <div class="plugin-card-top">
+              <div style="display:flex;align-items:center;gap:10px">
+                <div class="plugin-icon-badge">${lucideIcon('palette')}</div>
+                <div>
+                  <div style="font-weight:700;font-size:14.5px;display:flex;align-items:center;gap:6px">
+                    <span>${escapeHtml(designPlugin.name)}</span>
+                    <span class="agent-badge">${escapeHtml(designPlugin.version)}</span>
+                  </div>
+                  <div class="muted-sub">Dahili Çekirdek Plugin · Devre dışı bırakılamaz</div>
+                </div>
+              </div>
+              <label class="plugin-locked-switch" title="Çekirdek plugin devre dışı bırakılamaz">
+                <input type="checkbox" checked disabled />
+                <span class="plugin-switch-pill">Aktif</span>
+              </label>
+            </div>
+            <div class="card-desc" style="margin-top:8px">${escapeHtml(designPlugin.desc)}</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+              <span class="muted-sub">Slash komutu: <code>/design</code></span>
+              <button type="button" class="sub-chip active" id="btn-open-design-from-plugin">Design Studio'yu Aç</button>
+            </div>
+          </div>
+        `
+            : '<div class="card"><div class="card-desc">Aramanla eşleşen plugin bulunamadı.</div></div>'
+        }
+      </div>
     </div>
   `;
 }
@@ -1522,31 +1673,53 @@ function renderCustomizationView() {
 function renderProjectGroupModal() {
   const emoji = store.newGroupDraft?.emoji || '🚀';
   const color = store.newGroupDraft?.color || '#67b8ff';
+  const draftName = store.newGroupDraft?.name || 'Yeni Proje Grubu';
   return `
-    <div class="card">
-      <div class="card-title"><span>Yeni Proje Grubu Oluştur</span></div>
-      <div class="card-desc">Projeler; ilgili sohbetleri ve kalıcı kaynak dosyalarını bir araya getiren çalışma gruplarıdır.</div>
-      <input id="grp-name-input" class="field" maxlength="50" placeholder="Proje adı (ör: Mobil Uygulama, Auth Refactor)..." />
-      <input id="grp-desc-input" class="field" maxlength="180" placeholder="Kısa açıklama (opsiyonel)..." />
-      <div>
-        <div class="muted-sub" style="margin-bottom:6px">İkon Seç</div>
-        <div class="emoji-grid">
-          ${PROJECT_EMOJIS.map((em) => `<button type="button" class="emoji-btn${emoji === em ? ' active' : ''}" data-pick-grp-emoji="${em}">${em}</button>`).join('')}
+    <div class="proj-modal-shell">
+      <div class="proj-preview-banner" style="--proj-accent:${escapeHtml(color)}">
+        <div class="proj-preview-icon">${escapeHtml(emoji)}</div>
+        <div style="min-width:0;flex:1">
+          <div class="proj-preview-title" id="grp-preview-title">${escapeHtml(draftName)}</div>
+          <div class="proj-preview-sub">Sohbetleri grupla ve kalıcı kaynak dosyaları ekle</div>
+        </div>
+        <span class="agent-badge">Grup</span>
+      </div>
+
+      <div class="proj-modal-fields">
+        <div>
+          <div class="muted-sub" style="margin-bottom:5px">Proje Adı</div>
+          <input id="grp-name-input" class="field" maxlength="50" placeholder="Örn: Mobil Uygulama, Auth Refactor..." />
+        </div>
+        <div>
+          <div class="muted-sub" style="margin-bottom:5px">Açıklama (Opsiyonel)</div>
+          <input id="grp-desc-input" class="field" maxlength="180" placeholder="Projenin amacı veya kısa not..." />
         </div>
       </div>
-      <div>
-        <div class="muted-sub" style="margin-bottom:6px">Renk Seç</div>
-        <div class="swatch-grid">
-          ${PROJECT_COLORS.map(
-            (c) => `<button type="button" class="accent-swatch${color === c ? ' active' : ''}" data-pick-grp-color="${c}"><span class="swatch-dot" style="background:${c}"></span></button>`,
-          ).join('')}
+
+      <div class="proj-pickers-grid">
+        <div class="card" style="padding:12px">
+          <div class="muted-sub" style="margin-bottom:8px">Simge Seç</div>
+          <div class="emoji-grid">
+            ${PROJECT_EMOJIS.map((em) => `<button type="button" class="emoji-btn${emoji === em ? ' active' : ''}" data-pick-grp-emoji="${em}">${em}</button>`).join('')}
+          </div>
+        </div>
+        <div class="card" style="padding:12px">
+          <div class="muted-sub" style="margin-bottom:8px">Tema Rengi</div>
+          <div class="swatch-grid">
+            ${PROJECT_COLORS.map(
+              (c) => `<button type="button" class="accent-swatch${color === c ? ' active' : ''}" data-pick-grp-color="${c}"><span class="swatch-dot" style="background:${c}"></span></button>`,
+            ).join('')}
+          </div>
         </div>
       </div>
-      <div>
-        <div class="muted-sub" style="margin-bottom:6px">Proje İçi Başlangıç Dosyaları (Opsiyonel)</div>
-        <input type="file" id="grp-files-input" multiple class="field" />
-      </div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+
+      <label class="proj-dropzone" for="grp-files-input">
+        <span>📎 Başlangıç Kaynak Dosyaları Ekle (Opsiyonel)</span>
+        <span class="muted-sub" id="grp-files-count">Seçilen dosya yok</span>
+        <input type="file" id="grp-files-input" multiple hidden />
+      </label>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
         <button type="button" class="btn" id="btn-cancel-grp">İptal</button>
         <button type="button" class="btn btn-primary" id="btn-confirm-create-grp">Grubu Oluştur</button>
       </div>
@@ -1577,11 +1750,17 @@ export function renderViewOverlay(onCanvasSend) {
     return;
   }
 
-  const isSettingsModal = view === 'settings' || view === 'profile';
+  const isSettingsModal = view === 'settings' || view === 'profile' || view === 'plugins';
 
   overlay.setAttribute('aria-hidden', 'false');
   overlay.classList.add('is-open');
   viewCard?.classList.toggle('is-settings', isSettingsModal);
+
+  if (view === 'plugins') {
+    titleEl.textContent = 'Plugins';
+    body.innerHTML = renderPluginsView();
+    return;
+  }
 
   if (view === 'canvas') {
     titleEl.textContent = 'Çizim Tuvali (Canvas)';

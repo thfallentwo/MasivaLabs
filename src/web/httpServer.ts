@@ -485,6 +485,34 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     json(res, 404, { error: 'not found' });
   }
 
+  function buildLiveContextNote(designContext?: string): string {
+    const parts: string[] = [];
+    const snap = observer?.snapshot();
+    if (snap?.agents?.length) {
+      const lines = snap.agents.slice(0, 4).map((a) => {
+        const lastFile = a.last_file ? path.basename(a.last_file) : '';
+        const diffStr = a.added || a.removed ? ` (+${a.added} -${a.removed})` : '';
+        const sum = (a.last_summary || '').replace(/\s+/g, ' ').slice(0, 140);
+        return `- ${a.display} [${a.status}]${diffStr}${lastFile ? ` last_file=${lastFile}` : ''}${sum ? `: ${sum}` : ''}`;
+      });
+      parts.push(`LIVE IDE AGENTS:\n${lines.join('\n')}`);
+    }
+    if (snap?.turns?.length) {
+      const recentSteps = snap.turns
+        .slice(-3)
+        .flatMap((t) =>
+          (t.steps || []).slice(-6).map((s) => `[${t.agent}] ${s.label}${s.file ? ` (${path.basename(s.file)})` : ''}`),
+        );
+      if (recentSteps.length) {
+        parts.push(`RECENT LIVE IDE STEPS:\n${recentSteps.slice(-10).join('\n')}`);
+      }
+    }
+    if (designContext && designContext.trim()) {
+      parts.push(`CURRENT DESIGN STUDIO HTML/CSS:\n${designContext.trim().slice(0, 3500)}`);
+    }
+    return parts.join('\n\n');
+  }
+
   function dispatchAgentMessage(
     targets: string[],
     promptText: string,
@@ -494,7 +522,9 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     const prefs = readAgentPrefs();
     const srcList = readProjectSources(activeSvc.root).map((s) => s.name);
     const srcNote = srcList.length ? ` Available project sources in .synergy/sources/: ${srcList.join(', ')}.` : '';
-    const sharedCtx = buildSharedContextPrompt(activeSvc, { includeDiff: false, maxEvents: 8 });
+    const sharedCtx = [buildSharedContextPrompt(activeSvc, { includeDiff: false, maxEvents: 8 }), buildLiveContextNote()]
+      .filter(Boolean)
+      .join('\n\n');
     const mcpOnly: string[] = [];
     const unauthCli: string[] = [];
 
@@ -933,12 +963,23 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       if (!agents.length) return json(res, 400, { error: 'at least one runnable agent is required' });
       const allowWrite = Boolean(body.allowWrite);
       const mcpTarget = body.mcpTarget ? String(body.mcpTarget) : undefined;
+      const designMode = Boolean(body.designMode);
+      const designContext = typeof body.designContext === 'string' ? body.designContext : undefined;
+      const extraContext = buildLiveContextNote(designContext);
       if (Boolean(body.sync)) {
-        const result = await runOrchestration(activeSvc, { mode, prompt, agents, allowWrite, mcpTarget });
+        const result = await runOrchestration(activeSvc, {
+          mode,
+          prompt,
+          agents,
+          allowWrite,
+          mcpTarget,
+          extraContext,
+          designMode,
+        });
         scheduleTick();
         return json(res, 200, result);
       }
-      runOrchestration(activeSvc, { mode, prompt, agents, allowWrite, mcpTarget })
+      runOrchestration(activeSvc, { mode, prompt, agents, allowWrite, mcpTarget, extraContext, designMode })
         .then(() => scheduleTick())
         .catch((err) => console.error('[masiva] orchestrate error:', err));
       return json(res, 200, { ok: true, started: true, mode, agents });

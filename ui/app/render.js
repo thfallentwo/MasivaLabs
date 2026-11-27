@@ -27,11 +27,20 @@ export const SLASH_COMMANDS = [
   { cmd: '/research', label: 'Araştır', desc: 'Araştırmacı veya Perplexity ile doküman tarar' },
 ];
 
+export const PLUGIN_COMMANDS = [
+  { cmd: '/design', label: 'Design Plugini', desc: 'Sağ panelde canlı CSS tasarım oluşturur ve düzenler', isPlugin: true },
+];
+
 let toastTimer = null;
 let canvasSendHandler = null;
+let rightCanvasHandlers = {};
 export const expandedMessages = new Set();
 const seenMessageIds = new Set();
 let seenChatId = null;
+
+export function setRightCanvasHandlers(handlers) {
+  rightCanvasHandlers = handlers || {};
+}
 
 function isCurrentChatIncognito() {
   const curChat = (store.state?.chats ?? []).find((c) => c.id === store.state?.activeChatId);
@@ -302,7 +311,7 @@ export function renderTopbar() {
   if (promptEl) {
     promptEl.placeholder = isIncog
       ? 'Geçici sohbet (24 saat sonra silinir)...'
-      : 'Ajanlara görev ver... (/ komutlar, Ctrl+K çevir)';
+      : 'Ajanlara görev ver...';
   }
 
   const incogBtn = document.getElementById('btn-incognito-chat');
@@ -360,9 +369,131 @@ export function renderMessages() {
     return;
   }
 
+  function formatProcessDur(ms) {
+    const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000));
+    if (sec < 60) return `${sec}s`;
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return s ? `${m}m ${s}s` : `${m}m`;
+  }
+
+  function stepKindIcon(kind) {
+    if (kind === 'read') return lucideIcon('reading');
+    if (kind === 'edit') return lucideIcon('editing');
+    if (kind === 'run' || kind === 'cmd') return lucideIcon('running');
+    if (kind === 'focus') return lucideIcon('thinking');
+    if (kind === 'search' || kind === 'research') return lucideIcon('search');
+    return lucideIcon('working');
+  }
+
+  function sanitizeBriefSummary(raw, steps = [], added = 0, removed = 0) {
+    const edited = [];
+    const cmds = [];
+    for (const s of steps) {
+      if (s.kind === 'edit' && s.file) {
+        const bn = String(s.file).replace(/\\/g, '/').split('/').pop() || s.file;
+        if (!edited.includes(bn)) edited.push(bn);
+      } else if ((s.kind === 'cmd' || s.kind === 'run') && s.label) {
+        const lbl = String(s.label).replace(/^Run\s+/i, '').slice(0, 46);
+        if (!cmds.includes(lbl)) cmds.push(lbl);
+      }
+    }
+    const autoParts = [];
+    if (edited.length) autoParts.push(`${edited.slice(0, 4).join(', ')} düzenlendi (+${added} -${removed}).`);
+    if (cmds.length) autoParts.push(`Komut: ${cmds.slice(0, 2).join(', ')}.`);
+    if (autoParts.length) return autoParts.join('\n');
+
+    const cleaned = String(raw || '')
+      .replace(/\[([^\]]+)\]\((?:file:\/\/\/|https?:\/\/)[^)]+\)/g, '$1')
+      .replace(/(?:[A-Za-z]:[\\/][^\s),;]+|\/(?:Users|home)\/[^\s),;]+)/g, (p) => p.split(/[\\/]/).pop() || p)
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/`([^`]+)`/g, '$1');
+    const lines = cleaned
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^#{1,6}\s+/, '').replace(/^[-*]\s+/, '').replace(/\*\*([^*]+)\*\*/g, '$1').trim())
+      .filter(Boolean)
+      .slice(0, 2);
+    const out = lines.join('\n');
+    return out.length > 180 ? out.slice(0, 177).trimEnd() + '…' : out;
+  }
+
+  const timeline = [
+    ...events.map((ev, idx) => ({ kind: 'event', ts: Number(ev.ts) || idx, order: idx, ev })),
+    ...bound.map((r, idx) => ({
+      kind: 'live',
+      ts: Number(r.startedAt || r.updatedAt) || Date.now() + idx,
+      order: events.length + idx,
+      r,
+    })),
+  ].sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.order - b.order));
+
   const minimapNodes = [];
   const html = [];
-  for (const ev of events) {
+  for (const item of timeline) {
+    if (item.kind === 'live') {
+      const r = item.r;
+      const nid = `live-${r.sessionId}`;
+      minimapNodes.push({ id: nid, label: `${agentDisplay(r.agent)} (Canlı)` });
+      const steps = Array.isArray(r.steps) ? r.steps : [];
+      const lastStep = steps.at(-1);
+      const stateLabel = r.working
+        ? lastStep?.label || 'Working…'
+        : r.durationMs
+          ? `Thought for ${formatProcessDur(r.durationMs)}`
+          : 'Tamamlandı';
+      const stepsHtml = steps.length
+        ? steps
+            .slice(-40)
+            .map((s) => {
+              const shortFile = s.file ? String(s.file).replace(/\\/g, '/').split('/').pop() : '';
+              return `
+            <div class="thinking-step-row">
+              ${stepKindIcon(s.kind)}
+              <span class="thinking-step-label">${escapeHtml(s.label || s.kind)}</span>
+              ${shortFile ? `<span class="thinking-step-file">${escapeHtml(shortFile)}</span>` : ''}
+              ${diffBadge(s.added, s.removed)}
+            </div>
+          `;
+            })
+            .join('')
+        : `<div class="thinking-step-row">${lucideIcon(r.working ? 'working' : 'check')}<span class="thinking-step-label">${r.working ? 'Canlı adımlar bekleniyor…' : 'Oturum adımı kaydı tamamlandı.'}</span></div>`;
+
+      const briefSummary = sanitizeBriefSummary(r.finalText || r.lastLabel, steps, r.added || 0, r.removed || 0);
+      html.push(`
+        <div class="live-process-wrap" data-msg-node="${escapeHtml(nid)}">
+          <details class="thinking-process"${r.working ? ' open' : ''}>
+            <summary class="thinking-summary">
+              <img class="thinking-logo" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
+              <span class="thinking-agent">${escapeHtml(agentDisplay(r.agent))}</span>
+              <span class="thinking-state${r.working ? ' is-working' : ''}">${r.working ? lucideIcon('working') : ''} ${escapeHtml(stateLabel)}</span>
+              <span class="thinking-count">· ${steps.length} steps ▸</span>
+              ${diffBadge(r.added, r.removed)}
+              <button type="button" class="thinking-detach" data-disconnect-session="${escapeHtml(r.sessionId)}" title="Sohbetten Ayır">×</button>
+            </summary>
+            <div class="thinking-steps">${stepsHtml}</div>
+          </details>
+          ${
+            briefSummary && !r.working
+              ? `<article class="msg-agent msg-live-session">
+                   <img class="msg-avatar" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
+                   <div class="msg-body">
+                     <div class="msg-head">
+                       <span class="msg-author">${escapeHtml(agentDisplay(r.agent))}</span>
+                       <span class="msg-reply-route">→ Oda Özeti</span>
+                       <span class="msg-tag">${lucideIcon('check')} Tamamlandı</span>
+                       ${diffBadge(r.added, r.removed)}
+                     </div>
+                     <div class="msg-text">${renderMarkdown(briefSummary)}</div>
+                   </div>
+                 </article>`
+              : ''
+          }
+        </div>
+      `);
+      continue;
+    }
+
+    const ev = item.ev;
     const key = ev.id != null ? `ev-${ev.id}` : null;
     const isNewMsg = key ? !seenMessageIds.has(key) : false;
     if (key) seenMessageIds.add(key);
@@ -451,97 +582,6 @@ export function renderMessages() {
     `);
   }
 
-  function formatProcessDur(ms) {
-    const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000));
-    if (sec < 60) return `${sec}s`;
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return s ? `${m}m ${s}s` : `${m}m`;
-  }
-
-  function stepKindIcon(kind) {
-    if (kind === 'read') return lucideIcon('reading');
-    if (kind === 'edit') return lucideIcon('editing');
-    if (kind === 'run') return lucideIcon('running');
-    if (kind === 'focus') return lucideIcon('thinking');
-    if (kind === 'search') return lucideIcon('search');
-    return lucideIcon('working');
-  }
-
-  function sanitizeBriefSummary(raw) {
-    const cleaned = String(raw || '')
-      .replace(/\[([^\]]+)\]\((?:file:\/\/\/|https?:\/\/)[^)]+\)/g, '$1')
-      .replace(/(?:[A-Za-z]:[\\/][^\s),;]+|\/(?:Users|home)\/[^\s),;]+)/g, (p) => p.split(/[\\/]/).pop() || p)
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/`([^`]+)`/g, '$1');
-    const lines = cleaned
-      .split(/\r?\n/)
-      .map((l) => l.replace(/^#{1,6}\s+/, '').replace(/^[-*]\s+/, '').replace(/\*\*([^*]+)\*\*/g, '$1').trim())
-      .filter(Boolean)
-      .slice(0, 3);
-    const out = lines.join('\n');
-    return out.length > 220 ? out.slice(0, 217).trimEnd() + '…' : out;
-  }
-
-  for (const r of bound) {
-    const nid = `live-${r.sessionId}`;
-    minimapNodes.push({ id: nid, label: `${agentDisplay(r.agent)} (Canlı)` });
-    const steps = Array.isArray(r.steps) ? r.steps : [];
-    const lastStep = steps.at(-1);
-    const stateLabel = r.working
-      ? lastStep?.label || 'Working…'
-      : r.durationMs
-        ? `Thought for ${formatProcessDur(r.durationMs)}`
-        : 'Tamamlandı';
-    const stepsHtml = steps.length
-      ? steps
-          .slice(-40)
-          .map(
-            (s) => `
-          <div class="thinking-step-row">
-            ${stepKindIcon(s.kind)}
-            <span class="thinking-step-label">${escapeHtml(s.label || s.kind)}</span>
-            ${s.file ? `<span class="thinking-step-file">${escapeHtml(s.file)}</span>` : ''}
-            ${diffBadge(s.added, s.removed)}
-          </div>
-        `,
-          )
-          .join('')
-      : `<div class="thinking-step-row">${lucideIcon(r.working ? 'working' : 'check')}<span class="thinking-step-label">${r.working ? 'Canlı adımlar bekleniyor…' : 'Oturum adımı kaydı tamamlandı.'}</span></div>`;
-
-    const briefSummary = sanitizeBriefSummary(r.finalText || r.lastLabel);
-    html.push(`
-      <div class="live-process-wrap" data-msg-node="${escapeHtml(nid)}">
-        <details class="thinking-process"${r.working ? ' open' : ''}>
-          <summary class="thinking-summary">
-            <img class="thinking-logo" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
-            <span class="thinking-agent">${escapeHtml(agentDisplay(r.agent))}</span>
-            <span class="thinking-state${r.working ? ' is-working' : ''}">${r.working ? lucideIcon('working') : ''} ${escapeHtml(stateLabel)}</span>
-            <span class="thinking-count">· ${steps.length} steps ▸</span>
-            ${diffBadge(r.added, r.removed)}
-            <button type="button" class="thinking-detach" data-disconnect-session="${escapeHtml(r.sessionId)}" title="Sohbetten Ayır">×</button>
-          </summary>
-          <div class="thinking-steps">${stepsHtml}</div>
-        </details>
-        ${
-          briefSummary && !r.working
-            ? `<article class="msg-agent msg-live-session">
-                 <img class="msg-avatar" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
-                 <div class="msg-body">
-                   <div class="msg-head">
-                     <span class="msg-author">${escapeHtml(agentDisplay(r.agent))}</span>
-                     <span class="msg-tag">${lucideIcon('check')} Tamamlandı</span>
-                     ${diffBadge(r.added, r.removed)}
-                   </div>
-                   <div class="msg-text">${renderMarkdown(briefSummary)}</div>
-                 </div>
-               </article>`
-            : ''
-        }
-      </div>
-    `);
-  }
-
   for (const cmd of pending) {
     html.push(`
       <div class="cmd-approval-card">
@@ -562,6 +602,24 @@ export function renderMessages() {
     ? container.parentElement.scrollHeight - container.parentElement.scrollTop - container.parentElement.clientHeight < 120
     : true;
   container.innerHTML = html.join('');
+  container.querySelectorAll('.msg-agent pre').forEach((pre) => {
+    const codeEl = pre.querySelector('code');
+    const codeText = codeEl?.textContent || pre.textContent || '';
+    if (!codeText.trim() || pre.parentElement?.classList.contains('code-block-wrap')) return;
+    const langMatch = codeEl?.className?.match(/language-([a-zA-Z0-9_-]+)/);
+    const lang = langMatch ? langMatch[1] : 'code';
+    const wrap = document.createElement('div');
+    wrap.className = 'code-block-wrap';
+    pre.parentNode?.insertBefore(wrap, pre);
+    wrap.appendChild(pre);
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'code-open-canvas-btn';
+    openBtn.dataset.openCodeCanvas = encodeURIComponent(codeText);
+    openBtn.dataset.codeLang = lang;
+    openBtn.textContent = "Code'da Aç";
+    wrap.appendChild(openBtn);
+  });
   if (rail) {
     rail.innerHTML = minimapNodes
       .map(
@@ -619,7 +677,8 @@ export function getMatchingSlashCommands(text) {
   const m = String(text || '').match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
   if (!m) return null;
   const q = m[1].toLowerCase();
-  return SLASH_COMMANDS.filter((c) => c.cmd.slice(1).startsWith(q) || c.label.toLowerCase().includes(q));
+  const filterFn = (c) => c.cmd.slice(1).startsWith(q) || c.label.toLowerCase().includes(q);
+  return [...SLASH_COMMANDS.filter(filterFn), ...PLUGIN_COMMANDS.filter(filterFn)];
 }
 
 export function renderSlashPopover() {
@@ -635,16 +694,20 @@ export function renderSlashPopover() {
     return;
   }
   const idx = Math.min(matches.length - 1, Math.max(0, store.slashIdx || 0));
-  pop.innerHTML = matches
-    .map(
-      (c, i) => `
+  const stdRows = [];
+  const plugRows = [];
+  matches.forEach((c, i) => {
+    const row = `
       <button type="button" class="slash-item${i === idx ? ' active' : ''}" data-pick-slash="${escapeHtml(c.cmd)}">
         <span class="slash-cmd">${escapeHtml(c.cmd)}</span>
         <span class="slash-desc">${escapeHtml(c.label)} · ${escapeHtml(c.desc)}</span>
       </button>
-    `,
-    )
-    .join('');
+    `;
+    if (c.isPlugin) plugRows.push(row);
+    else stdRows.push(row);
+  });
+  const divider = stdRows.length && plugRows.length ? '<div class="slash-divider"><span>Pluginler</span></div>' : '';
+  pop.innerHTML = `${stdRows.join('')}${divider}${plugRows.join('')}`;
 }
 
 export function renderModelAdvisor() {
@@ -699,19 +762,6 @@ export function renderModelAdvisor() {
 
 export function renderComposerState() {
   renderComposerAttachments();
-
-  const langSlot = document.getElementById('lang-picker-slot');
-  if (langSlot) {
-    langSlot.innerHTML = renderCustomSelect({
-      id: 'prompt-lang-select',
-      name: 'promptLang',
-      value: store.promptLang || 'en',
-      options: LANG_OPTIONS.map((l) => ({ value: l.value, label: l.value.toUpperCase() })),
-      placeholder: 'Dil',
-      up: true,
-      compact: true,
-    });
-  }
 
   const formEl = document.getElementById('composer-form');
   if (formEl) formEl.classList.toggle('is-translating', Boolean(store.translating));
@@ -1006,7 +1056,7 @@ export function renderAll() {
   renderSlashPopover();
   renderModelAdvisor();
   renderPopovers();
-  renderRightPanel();
+  renderRightPanel(rightCanvasHandlers);
   renderViewOverlay(canvasSendHandler);
   renderSearchOverlay();
 }

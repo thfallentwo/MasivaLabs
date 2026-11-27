@@ -54,6 +54,13 @@
           </svg>
           <span class="sidebar-label">Agents</span>
         </button>
+        <button type="button" class="sidebar-nav-btn is-disabled-nav" data-view="artifacts" disabled title="Artifacts (Yakında)">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+            <path d="M12 12l8-4.5M12 12v9M12 12 4 7.5" />
+          </svg>
+          <span class="sidebar-label">Artifacts</span>
+        </button>
         <button type="button" class="sidebar-nav-btn" data-view="customization" title="Customization">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="21" x2="14" y1="4" y2="4" />
@@ -174,7 +181,7 @@
             <textarea
               id="prompt-input"
               rows="1"
-              placeholder="Ajanlara görev ver... (/ komutlar, Ctrl+K çevir)"
+              placeholder="Ajanlara görev ver..."
               autocomplete="off"
               spellcheck="false"
             ></textarea>
@@ -182,10 +189,6 @@
             <div class="composer-bar">
               <div class="composer-tools">
                 <button type="button" id="btn-composer-plus" class="plus-btn" title="Ekle / Yükle" aria-expanded="false">+</button>
-                <div id="lang-picker-slot"></div>
-                <button type="button" id="btn-translate-prompt" class="tool-toggle" title="Promptu seçili dile çevir (Ctrl+K)">
-                  Ctrl+K Çevir
-                </button>
                 <div id="task-submode-slot"></div>
                 <button type="button" id="btn-write-toggle" class="tool-toggle" hidden title="Yazıcı ajanın dosyaları düzenlemesine izin ver">
                   Dosya Yazma
@@ -216,9 +219,11 @@
     </main>
 
     <aside id="right-panel" class="right-panel is-open" aria-hidden="false" aria-label="Sağ panel">
+      <div id="rp-resize-handle" class="rp-resize-handle" title="Genişletmek için sürükle"></div>
       <div class="rp-head">
         <div class="rp-tabs" role="tablist">
           <button type="button" class="rp-tab active" data-rp-tab="live" role="tab">Canlı</button>
+          <button type="button" class="rp-tab" data-rp-tab="canvas" role="tab">Canvas</button>
           <button type="button" class="rp-tab" data-rp-tab="memory" role="tab">Hafıza</button>
           <button type="button" class="rp-tab" data-rp-tab="sources" role="tab">Kaynaklar</button>
           <button type="button" class="rp-tab" data-rp-tab="locks" role="tab">Kilitler</button>

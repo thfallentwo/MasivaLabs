@@ -148,6 +148,11 @@ export const store = {
   expandedModelAgent: null,
   mcpClientTab: 'antigravity',
   helpTab: 'about',
+  canvasSubTab: 'design',
+  rightPanelWidth: Number(readStringStorage('masiva-rp-width', '380')) || 380,
+  pluginsQuery: '',
+  designDoc: readJsonStorage('masiva-design-doc', { html: '', css: '' }),
+  activeCodeDoc: { title: 'snippet.js', lang: 'javascript', code: '' },
   userProfiles: (() => {
     const list = readJsonStorage('masiva-profiles', [
       { id: 'default', name: 'Masiva Kullanıcısı', role: 'Lead Developer', avatar: 'M', photo: '' },
@@ -244,6 +249,8 @@ export function persistUiPrefs() {
     localStorage.setItem('masiva-project-groups', JSON.stringify(store.projectGroups || []));
     localStorage.setItem('masiva-active-group', String(store.activeProjectGroupId || ''));
     localStorage.setItem('masiva-msg-feedback', JSON.stringify(store.likedMessages || {}));
+    localStorage.setItem('masiva-design-doc', JSON.stringify(store.designDoc || { html: '', css: '' }));
+    if (store.rightPanelWidth) localStorage.setItem('masiva-rp-width', String(store.rightPanelWidth));
   } catch {
     /* ignore storage quota/security errors */
   }

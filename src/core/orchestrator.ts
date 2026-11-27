@@ -54,6 +54,8 @@ export async function runOrchestration(
     agents: string[];
     allowWrite?: boolean;
     mcpTarget?: string;
+    extraContext?: string;
+    designMode?: boolean;
   },
   runnerFn: UnifiedRunnerFn = runAgentUnified,
 ): Promise<OrchestrationResult> {
@@ -65,14 +67,18 @@ export async function runOrchestration(
 
   const runId = `orc-${crypto.randomUUID().slice(0, 8)}`;
   const effectiveMode: OrchestrationMode = input.mode === 'debate' && agents.length < 2 ? 'direct' : input.mode;
-  const sharedContext = buildSharedContextPrompt(svc, { includeDiff: true, maxEvents: 10 });
+  const baseContext = buildSharedContextPrompt(svc, { includeDiff: true, maxEvents: 10 });
+  const sharedContext = [baseContext, input.extraContext?.trim()].filter(Boolean).join('\n\n');
+  const designRule = input.designMode
+    ? ' DESIGN MODE ACTIVE: Output a clean, interactive, self-contained HTML + CSS design inside ONE ```html code block (with <style>...</style> inside or inline styles, responsive frames, cards, buttons, and clear readable elements). Briefly explain the design in 1-2 lines outside the block.'
+    : '';
   const turns: OrchestrationTurn[] = [];
 
   if (effectiveMode === 'direct') {
     const ag = agents[0];
     const fullPrompt = `${sharedContext}\n\nUSER TASK:\n${prompt}`;
     const res = await runnerFn(svc.root, ag, fullPrompt, {
-      systemPrompt: `You are collaborating inside Masiva Labs. Give a clear, complete engineering response grounded in the project context. ${CONCISE_ROOM_RULE}`,
+      systemPrompt: `You are collaborating inside Masiva Labs. Give a clear, complete engineering response grounded in the project context. ${CONCISE_ROOM_RULE}${designRule}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
     });
     const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;

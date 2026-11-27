@@ -14,6 +14,7 @@ import {
   renderSlashPopover,
   renderTopbar,
   setCanvasSendHandler,
+  setRightCanvasHandlers,
   showToast,
 } from './render.js';
 import { buildSearchItems, renderSearchOverlay } from './search.js';
@@ -93,9 +94,18 @@ function ensureActiveChatLockFromEvents() {
     }
     return;
   }
-  const hasConversation = (store.events ?? []).some((e) => e.type === 'human' || e.type === 'ask');
+  const evs = store.events ?? [];
+  const hasConversation = evs.some((e) => e.type === 'human' || e.type === 'ask');
   if (hasConversation) {
-    lockChatMode(activeId, store.topMode === 'task' ? 'task' : 'direct');
+    const looksTask = evs.some(
+      (e) =>
+        typeof e.text === 'string' &&
+        /^\[(Kodlama Çıktısı|İstişare|İnceleme|Relay|Sıralı Devir)/i.test(e.text.trim()),
+    );
+    const inferred = looksTask ? 'task' : store.topMode === 'task' ? 'task' : 'direct';
+    store.topMode = inferred;
+    lockChatMode(activeId, inferred);
+    syncSelectedAgents();
   }
 }
 
@@ -215,6 +225,62 @@ async function refreshMetadata() {
   if (olRes.status === 'fulfilled') store.ollama = olRes.value;
   if (mcpRes.status === 'fulfilled') store.mcpSetup = mcpRes.value;
   await refreshFast();
+}
+
+function rightCanvasOpts() {
+  return {
+    onSendCanvasImage: handleCanvasSend,
+    onSendDesignPrompt: (doc) => {
+      const promptEl = document.getElementById('prompt-input');
+      store.designDoc = doc;
+      persistUiPrefs();
+      if (promptEl) {
+        if (!promptEl.value.trim()) {
+          promptEl.value = '/design Güncel tasarım düzenlemelerime göre geliştir: ';
+          autoResizePrompt(promptEl);
+        }
+        promptEl.focus();
+      }
+      showToast('Güncel tasarım AI bağlamına eklendi');
+    },
+  };
+}
+
+function openRightCanvas(subTab = store.canvasSubTab || 'design') {
+  store.rightPanelOpen = true;
+  store.rightTab = 'canvas';
+  store.canvasSubTab = subTab;
+  if ((Number(store.rightPanelWidth) || 380) < 480) {
+    store.rightPanelWidth = 520;
+    persistUiPrefs();
+  }
+  saveLayoutToggles();
+  renderTopbar();
+  renderRightPanel(rightCanvasOpts());
+}
+
+function applyHtmlToDesignStudio(replyText) {
+  const m = String(replyText || '').match(/```html\s*([\s\S]*?)```/i);
+  if (!m) return false;
+  let rawHtml = m[1].trim();
+  let css = '';
+  rawHtml = rawHtml.replace(/<style[^>]*>([\s\S]*?)<\/style>/gi, (_all, inner) => {
+    css += `${inner}\n`;
+    return '';
+  });
+  store.designDoc = { html: rawHtml.trim(), css: css.trim() };
+  persistUiPrefs();
+  store.rightPanelOpen = true;
+  store.rightTab = 'canvas';
+  store.canvasSubTab = 'design';
+  if ((Number(store.rightPanelWidth) || 380) < 480) {
+    store.rightPanelWidth = 520;
+    persistUiPrefs();
+  }
+  saveLayoutToggles();
+  renderRightPanel(rightCanvasOpts());
+  showToast('Design Studio AI çıktısıyla güncellendi');
+  return true;
 }
 
 async function handleCanvasSend(dataUrl) {
@@ -343,6 +409,10 @@ async function submitPrompt() {
     store.pendingBundle = null;
     renderComposerState();
 
+    const isDesignCmd = /(?:^|\s)\/design(?:\s|$)/i.test(textToSend);
+    if (isDesignCmd) {
+      openRightCanvas('design');
+    }
     const mode = /^\/consultation(?:\s|$)/i.test(textToSend)
       ? 'debate'
       : /^\/review(?:\s|$)/i.test(textToSend)
@@ -350,6 +420,10 @@ async function submitPrompt() {
         : store.topMode === 'direct'
           ? 'direct'
           : store.taskSubMode || 'code_review';
+    const designCtx =
+      store.designDoc && (store.designDoc.html || store.designDoc.css)
+        ? `<style>\n${store.designDoc.css || ''}\n</style>\n${store.designDoc.html || ''}`
+        : undefined;
     const orcRes = await apiPost('/api/orchestrate', {
       mode,
       prompt: textToSend,
@@ -359,8 +433,16 @@ async function submitPrompt() {
         store.topMode === 'task' && mode === 'code_review' && store.mcpTarget
           ? store.mcpTarget
           : undefined,
+      designMode: isDesignCmd,
+      designContext: isDesignCmd || (store.rightTab === 'canvas' && store.canvasSubTab === 'design') ? designCtx : undefined,
       sync: true,
     });
+    if (Array.isArray(orcRes?.turns)) {
+      const htmlTurn = [...orcRes.turns].reverse().find((t) => /```html\s*[\s\S]*?```/i.test(t.text || ''));
+      if (htmlTurn && (isDesignCmd || (store.rightTab === 'canvas' && store.canvasSubTab === 'design'))) {
+        applyHtmlToDesignStudio(htmlTurn.text);
+      }
+    }
     const [mem, usage] = await Promise.all([
       apiGet('/api/memory').catch(() => null),
       apiGet('/api/usage').catch(() => null),
@@ -592,15 +674,37 @@ function wireEvents() {
     }
   });
 
-  document.getElementById('btn-translate-prompt')?.addEventListener('click', () => {
-    runPromptTranslate();
-  });
-
   document.getElementById('btn-new-project')?.addEventListener('click', () => {
     store.activeView = 'project_create';
     renderAll();
     setTimeout(() => document.getElementById('grp-name-input')?.focus(), 20);
   });
+
+  // Resizable right panel drag handle
+  const rpResizeHandle = document.getElementById('rp-resize-handle');
+  const rpEl = document.getElementById('right-panel');
+  if (rpResizeHandle && rpEl) {
+    let rpDragging = false;
+    rpResizeHandle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      rpDragging = true;
+      rpEl.classList.add('is-resizing');
+      document.body.style.cursor = 'col-resize';
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!rpDragging) return;
+      const nextW = Math.max(320, Math.min(Math.round(window.innerWidth * 0.72), window.innerWidth - e.clientX));
+      store.rightPanelWidth = nextW;
+      rpEl.style.setProperty('--rp-w', `${nextW}px`);
+    });
+    window.addEventListener('pointerup', () => {
+      if (!rpDragging) return;
+      rpDragging = false;
+      rpEl.classList.remove('is-resizing');
+      document.body.style.cursor = '';
+      persistUiPrefs();
+    });
+  }
 
   // Drag-and-drop chats into Project Groups
   document.getElementById('sidebar-chats')?.addEventListener('dragstart', (e) => {
@@ -808,13 +912,39 @@ function wireEvents() {
     if (t.id === 'files-filter-input') {
       const val = t.value;
       const pos = t.selectionStart ?? val.length;
-      renderRightPanel();
+      renderRightPanel(rightCanvasOpts());
       const nextInput = document.getElementById('files-filter-input');
       if (nextInput) {
         nextInput.value = val;
         nextInput.focus();
         nextInput.setSelectionRange?.(pos, pos);
       }
+      return;
+    }
+
+    if (t.id === 'plugins-search-input') {
+      const val = t.value;
+      const pos = t.selectionStart ?? val.length;
+      store.pluginsQuery = val;
+      renderViewOverlay(handleCanvasSend);
+      const nextInput = document.getElementById('plugins-search-input');
+      if (nextInput) {
+        nextInput.value = val;
+        nextInput.focus();
+        nextInput.setSelectionRange?.(pos, pos);
+      }
+      return;
+    }
+
+    if (t.id === 'grp-name-input') {
+      store.newGroupDraft = { ...(store.newGroupDraft || {}), name: t.value };
+      const prevEl = document.getElementById('grp-preview-title');
+      if (prevEl) prevEl.textContent = t.value.trim() || 'Yeni Proje Grubu';
+      return;
+    }
+
+    if (t.id === 'code-studio-editor') {
+      store.activeCodeDoc = { ...(store.activeCodeDoc || {}), code: t.value };
     }
   });
 
@@ -1082,6 +1212,15 @@ function wireEvents() {
       const viewBtn = t.closest('[data-view]');
       if (viewBtn) {
         const nextView = viewBtn.dataset.view;
+        if (nextView === 'artifacts') {
+          showToast('Artifacts yakında aktif olacak');
+          return;
+        }
+        if (nextView === 'canvas') {
+          store.activeView = null;
+          openRightCanvas(store.canvasSubTab || 'design');
+          return;
+        }
         if (nextView === 'customization') {
           store.activeView = store.activeView === 'customization' ? null : 'customization';
         } else if (nextView === 'profile') {
@@ -1096,7 +1235,7 @@ function wireEvents() {
         renderAll();
         if (store.activeView === 'agents') {
           refreshMetadata();
-        } else if (store.activeView && store.activeView !== 'canvas' && store.activeView !== 'project_create') {
+        } else if (store.activeView && store.activeView !== 'project_create') {
           refreshFast();
         }
         return;
@@ -1108,10 +1247,61 @@ function wireEvents() {
         store.rightPanelOpen = true;
         saveLayoutToggles();
         renderTopbar();
-        renderRightPanel();
+        renderRightPanel(rightCanvasOpts());
         if (store.rightTab === 'files' || store.rightTab === 'memory' || store.rightTab === 'locks') {
           refreshFast();
         }
+        return;
+      }
+
+      const canvasSubBtn = t.closest('[data-canvas-sub]');
+      if (canvasSubBtn) {
+        store.canvasSubTab = canvasSubBtn.dataset.canvasSub || 'design';
+        renderRightPanel(rightCanvasOpts());
+        return;
+      }
+
+      const openCodeBtn = t.closest('[data-open-code-canvas]');
+      if (openCodeBtn) {
+        const code = decodeURIComponent(openCodeBtn.dataset.openCodeCanvas || '');
+        const lang = openCodeBtn.dataset.codeLang || 'code';
+        store.activeCodeDoc = { title: `kod.${lang === 'code' ? 'txt' : lang}`, lang, code };
+        openRightCanvas('code');
+        showToast("Kod sağ paneldeki Code sekmesine açıldı");
+        return;
+      }
+
+      if (t.id === 'btn-code-copy') {
+        const editorVal = document.getElementById('code-studio-editor')?.value ?? store.activeCodeDoc?.code ?? '';
+        await copyText(editorVal, 'Kod kopyalandı');
+        return;
+      }
+
+      if (t.id === 'btn-code-send') {
+        const editorVal = document.getElementById('code-studio-editor')?.value ?? store.activeCodeDoc?.code ?? '';
+        const lang = store.activeCodeDoc?.lang || 'code';
+        const promptEl = document.getElementById('prompt-input');
+        if (promptEl && editorVal.trim()) {
+          const block = `\`\`\`${lang}\n${editorVal.trim()}\n\`\`\``;
+          promptEl.value = promptEl.value.trim() ? `${promptEl.value.trimEnd()}\n\n${block}` : block;
+          autoResizePrompt(promptEl);
+          promptEl.focus();
+          showToast('Düzenlenen kod sohbet kutusuna eklendi');
+        }
+        return;
+      }
+
+      const openPluginsBtn = t.closest('[data-open-plugins]');
+      if (openPluginsBtn) {
+        store.activeView = 'plugins';
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      if (t.id === 'btn-open-design-from-plugin') {
+        store.activeView = null;
+        renderViewOverlay(handleCanvasSend);
+        openRightCanvas('design');
         return;
       }
 
@@ -1125,14 +1315,13 @@ function wireEvents() {
         } else if (action === 'bundle') {
           document.getElementById('bundle-upload-input')?.click();
         } else if (action === 'canvas') {
-          store.activeView = 'canvas';
-          renderAll();
+          openRightCanvas(store.canvasSubTab || 'sketch');
         } else if (action === 'handoff') {
           store.rightPanelOpen = true;
           store.rightTab = 'memory';
           saveLayoutToggles();
           renderTopbar();
-          renderRightPanel();
+          renderRightPanel(rightCanvasOpts());
           refreshMetadata();
         }
         return;
@@ -1552,7 +1741,13 @@ function wireEvents() {
 
       const swChat = t.closest('[data-switch-chat]');
       if (swChat) {
-        await apiPost('/api/chats/switch', { id: Number(swChat.dataset.switchChat) });
+        const nextId = Number(swChat.dataset.switchChat);
+        const savedMode = getChatMode(nextId);
+        if (savedMode) {
+          store.topMode = savedMode === 'task' ? 'task' : 'direct';
+          syncSelectedAgents();
+        }
+        await apiPost('/api/chats/switch', { id: nextId });
         return;
       }
 
@@ -1769,9 +1964,17 @@ function wireEvents() {
     }
   });
 
-  // Profile photo upload + resize
+  // Profile photo upload + resize + project file count preview
   document.addEventListener('change', (e) => {
     const input = e.target;
+    if (input instanceof HTMLInputElement && input.id === 'grp-files-input') {
+      const cntEl = document.getElementById('grp-files-count');
+      if (cntEl) {
+        const n = input.files?.length || 0;
+        cntEl.textContent = n ? `${n} dosya seçildi` : 'Seçilen dosya yok';
+      }
+      return;
+    }
     if (!(input instanceof HTMLInputElement) || input.id !== 'profile-photo-input') return;
     const file = input.files?.[0];
     if (!file) return;
@@ -1867,6 +2070,7 @@ function wireEvents() {
 function init() {
   restoreLocalPreferences();
   setCanvasSendHandler(handleCanvasSend);
+  setRightCanvasHandlers(rightCanvasOpts());
   wireEvents();
   renderAll();
   refreshMetadata();
