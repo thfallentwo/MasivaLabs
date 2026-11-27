@@ -17,10 +17,12 @@ export function mountCanvas(container, onSendImage) {
   let bgDark = !isLightTheme;
   let brushColor = bgDark ? '#ffffff' : '#151922';
   let brushSize = 4;
-  let erasing = false;
+  let tool = 'pen'; // 'pen' | 'eraser' | 'blur' | 'text'
+  let dashed = false;
   let drawing = false;
   let activeSource = null;
   let lastPt = null;
+  const undoStack = [];
 
   container.innerHTML = `
     <div class="canvas-studio">
@@ -30,6 +32,7 @@ export function mountCanvas(container, onSendImage) {
             (p) =>
               `<button type="button" class="canvas-swatch${p.color === brushColor ? ' active' : ''}" data-color="${p.color}" title="${p.label}" style="background:${p.color}"></button>`,
           ).join('')}
+          <input type="color" class="canvas-color-picker" value="${brushColor}" title="Özel Renk Seç" />
         </div>
 
         <div class="canvas-group canvas-size-wrap" title="Fırça kalınlığı">
@@ -43,7 +46,12 @@ export function mountCanvas(container, onSendImage) {
         </div>
 
         <div class="canvas-group canvas-actions">
-          <button type="button" class="btn canvas-eraser" aria-pressed="false">Silgi</button>
+          <button type="button" class="btn canvas-tool active" data-canvas-tool="pen">Kalem</button>
+          <button type="button" class="btn canvas-dashed" aria-pressed="false" title="Kesik Çizgi">Kesik</button>
+          <button type="button" class="btn canvas-tool" data-canvas-tool="blur" title="Alanı Bulanıklaştır / Sansürle">Blur</button>
+          <button type="button" class="btn canvas-tool" data-canvas-tool="text" title="Metin Ekle">Metin</button>
+          <button type="button" class="btn canvas-tool" data-canvas-tool="eraser">Silgi</button>
+          <button type="button" class="btn canvas-undo" title="Geri Al (Ctrl+Z)">Geri Al</button>
           <button type="button" class="btn canvas-bg-toggle">${bgDark ? 'Zemin: Koyu' : 'Zemin: Açık'}</button>
           <button type="button" class="btn canvas-clear">Temizle</button>
           <button type="button" class="btn btn-primary canvas-send">Sohbete Gönder</button>
@@ -57,18 +65,37 @@ export function mountCanvas(container, onSendImage) {
   `;
 
   const canvas = container.querySelector('.canvas-surface');
+  const stage = container.querySelector('.canvas-stage');
   const ctx = canvas.getContext('2d');
   const sizeInput = container.querySelector('.canvas-size');
   const sizeVal = container.querySelector('.canvas-size-val');
-  const eraserBtn = container.querySelector('.canvas-eraser');
+  const dashedBtn = container.querySelector('.canvas-dashed');
+  const undoBtn = container.querySelector('.canvas-undo');
   const bgBtn = container.querySelector('.canvas-bg-toggle');
   const clearBtn = container.querySelector('.canvas-clear');
   const sendBtn = container.querySelector('.canvas-send');
+  const colorPicker = container.querySelector('.canvas-color-picker');
   const swatches = container.querySelectorAll('.canvas-swatch');
+  const toolBtns = container.querySelectorAll('.canvas-tool');
 
   const bgColor = () => (bgDark ? DARK_BG : LIGHT_BG);
 
+  const pushSnapshot = () => {
+    try {
+      undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      if (undoStack.length > 25) undoStack.shift();
+    } catch {
+      /* ignore security/memory limits */
+    }
+  };
+
+  const restoreUndo = () => {
+    const snap = undoStack.pop();
+    if (snap) ctx.putImageData(snap, 0, 0);
+  };
+
   const fillBackground = () => {
+    pushSnapshot();
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = bgColor();
@@ -76,7 +103,8 @@ export function mountCanvas(container, onSendImage) {
     ctx.restore();
   };
 
-  fillBackground();
+  ctx.fillStyle = bgColor();
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const pointFromEvent = (ev) => {
     const rect = canvas.getBoundingClientRect();
@@ -85,15 +113,100 @@ export function mountCanvas(container, onSendImage) {
     return {
       x: (ev.clientX - rect.left) * scaleX,
       y: (ev.clientY - rect.top) * scaleY,
+      clientX: ev.clientX - rect.left,
+      clientY: ev.clientY - rect.top,
     };
   };
 
-  const activeStrokeColor = () => (erasing ? bgColor() : brushColor);
-  const activeStrokeWidth = () => (erasing ? Math.max(brushSize * 2, 10) : brushSize);
+  const setActiveTool = (nextTool) => {
+    tool = nextTool;
+    toolBtns.forEach((b) => b.classList.toggle('active', b.dataset.canvasTool === nextTool));
+  };
+
+  const applyBlurAt = (pt) => {
+    const radius = Math.max(14, brushSize * 3);
+    const block = 8;
+    const sx = Math.max(0, Math.floor(pt.x - radius));
+    const sy = Math.max(0, Math.floor(pt.y - radius));
+    const sw = Math.min(canvas.width - sx, radius * 2);
+    const sh = Math.min(canvas.height - sy, radius * 2);
+    if (sw <= 0 || sh <= 0) return;
+    const img = ctx.getImageData(sx, sy, sw, sh);
+    const d = img.data;
+    for (let y = 0; y < sh; y += block) {
+      for (let x = 0; x < sw; x += block) {
+        const idx = (Math.min(sh - 1, y + 2) * sw + Math.min(sw - 1, x + 2)) * 4;
+        const r = d[idx];
+        const g = d[idx + 1];
+        const b = d[idx + 2];
+        for (let dy = 0; dy < block && y + dy < sh; dy++) {
+          for (let dx = 0; dx < block && x + dx < sw; dx++) {
+            const p = ((y + dy) * sw + (x + dx)) * 4;
+            d[p] = r;
+            d[p + 1] = g;
+            d[p + 2] = b;
+          }
+        }
+      }
+    }
+    ctx.putImageData(img, sx, sy);
+  };
+
+  const spawnTextBox = (pt) => {
+    stage.querySelector('.canvas-text-float')?.remove();
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.className = 'canvas-text-float';
+    inp.placeholder = 'Metin yaz & Enter...';
+    inp.style.left = `${Math.max(8, Math.min(stage.clientWidth - 160, pt.clientX))}px`;
+    inp.style.top = `${Math.max(8, Math.min(stage.clientHeight - 36, pt.clientY - 12))}px`;
+    inp.style.color = brushColor;
+    stage.appendChild(inp);
+    inp.focus();
+
+    let committed = false;
+    const commitText = () => {
+      if (committed) return;
+      committed = true;
+      const val = inp.value.trim();
+      inp.remove();
+      if (!val) return;
+      pushSnapshot();
+      ctx.save();
+      ctx.fillStyle = brushColor;
+      ctx.font = `600 ${Math.max(16, brushSize * 3)}px Inter, system-ui, sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(val, pt.x, pt.y);
+      ctx.restore();
+    };
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitText();
+      } else if (e.key === 'Escape') {
+        committed = true;
+        inp.remove();
+      }
+    });
+    inp.addEventListener('blur', commitText);
+  };
+
+  const activeStrokeColor = () => (tool === 'eraser' ? bgColor() : brushColor);
+  const activeStrokeWidth = () => (tool === 'eraser' ? Math.max(brushSize * 2, 10) : brushSize);
 
   const startStroke = (pt) => {
+    if (tool === 'text') {
+      spawnTextBox(pt);
+      return;
+    }
+    pushSnapshot();
     drawing = true;
     lastPt = pt;
+    if (tool === 'blur') {
+      applyBlurAt(pt);
+      return;
+    }
     ctx.fillStyle = activeStrokeColor();
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, activeStrokeWidth() / 2, 0, Math.PI * 2);
@@ -102,14 +215,26 @@ export function mountCanvas(container, onSendImage) {
 
   const moveStroke = (pt) => {
     if (!drawing || !lastPt) return;
+    if (tool === 'blur') {
+      applyBlurAt(pt);
+      lastPt = pt;
+      return;
+    }
+    ctx.save();
     ctx.strokeStyle = activeStrokeColor();
     ctx.lineWidth = activeStrokeWidth();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    if (dashed && tool === 'pen') {
+      ctx.setLineDash([Math.max(8, brushSize * 2.5), Math.max(6, brushSize * 1.8)]);
+    } else {
+      ctx.setLineDash([]);
+    }
     ctx.beginPath();
     ctx.moveTo(lastPt.x, lastPt.y);
     ctx.lineTo(pt.x, pt.y);
     ctx.stroke();
+    ctx.restore();
     lastPt = pt;
   };
 
@@ -153,24 +278,53 @@ export function mountCanvas(container, onSendImage) {
     endStroke();
   };
 
+  const onKeyDown = (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+      ev.preventDefault();
+      restoreUndo();
+    }
+  };
+
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
-
   canvas.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mousemove', onMouseMove);
   window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('keydown', onKeyDown);
 
   swatches.forEach((btn) => {
     btn.addEventListener('click', () => {
       brushColor = btn.dataset.color || '#ffffff';
-      erasing = false;
-      eraserBtn.classList.remove('active');
-      eraserBtn.setAttribute('aria-pressed', 'false');
+      if (colorPicker) colorPicker.value = brushColor;
+      if (tool === 'eraser' || tool === 'blur') setActiveTool('pen');
       swatches.forEach((s) => s.classList.toggle('active', s === btn));
     });
   });
+
+  colorPicker?.addEventListener('input', () => {
+    brushColor = colorPicker.value || '#ffffff';
+    if (tool === 'eraser' || tool === 'blur') setActiveTool('pen');
+    swatches.forEach((s) => s.classList.remove('active'));
+  });
+
+  toolBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setActiveTool(btn.dataset.canvasTool || 'pen');
+    });
+  });
+
+  dashedBtn?.addEventListener('click', () => {
+    dashed = !dashed;
+    dashedBtn.classList.toggle('active', dashed);
+    dashedBtn.setAttribute('aria-pressed', dashed ? 'true' : 'false');
+    if (tool === 'eraser' || tool === 'blur') setActiveTool('pen');
+  });
+
+  undoBtn?.addEventListener('click', restoreUndo);
 
   const sizeFill = container.querySelector('.custom-slider-fill');
   const sizeThumb = container.querySelector('.custom-slider-thumb');
@@ -183,21 +337,13 @@ export function mountCanvas(container, onSendImage) {
     if (sizeVal) sizeVal.textContent = `${brushSize}px`;
   });
 
-  eraserBtn?.addEventListener('click', () => {
-    erasing = !erasing;
-    eraserBtn.classList.toggle('active', erasing);
-    eraserBtn.setAttribute('aria-pressed', erasing ? 'true' : 'false');
-  });
-
   bgBtn?.addEventListener('click', () => {
     bgDark = !bgDark;
     bgBtn.textContent = bgDark ? 'Zemin: Koyu' : 'Zemin: Açık';
     fillBackground();
   });
 
-  clearBtn?.addEventListener('click', () => {
-    fillBackground();
-  });
+  clearBtn?.addEventListener('click', fillBackground);
 
   sendBtn?.addEventListener('click', () => {
     onSendImage?.(canvas.toDataURL('image/png'));
@@ -211,5 +357,6 @@ export function mountCanvas(container, onSendImage) {
     canvas.removeEventListener('mousedown', onMouseDown);
     window.removeEventListener('mousemove', onMouseMove);
     window.removeEventListener('mouseup', onMouseUp);
+    window.removeEventListener('keydown', onKeyDown);
   };
 }

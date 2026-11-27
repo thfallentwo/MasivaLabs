@@ -134,6 +134,17 @@ export const store = {
   plusPopoverOpen: false,
   modelPopoverOpen: false,
   mcpTargetPopoverOpen: false,
+  slashOpen: false,
+  slashIdx: 0,
+  customizationTab: 'tasks',
+  promptLang: readStringStorage('masiva-prompt-lang', 'en'),
+  translating: false,
+  advisorDismissedFor: '',
+  projectGroups: readJsonStorage('masiva-project-groups', []),
+  activeProjectGroupId: readStringStorage('masiva-active-group', '') || null,
+  projectSources: [],
+  likedMessages: readJsonStorage('masiva-msg-feedback', {}),
+  newGroupDraft: { emoji: '🚀', color: '#67b8ff' },
   expandedModelAgent: null,
   mcpClientTab: 'antigravity',
   userProfiles: readJsonStorage('masiva-profiles', [
@@ -225,9 +236,52 @@ export function persistUiPrefs() {
     localStorage.setItem('masiva-chat-modes', JSON.stringify(store.chatModes || {}));
     localStorage.setItem('masiva-profiles', JSON.stringify(store.userProfiles || []));
     localStorage.setItem('masiva-active-profile', String(store.activeProfileId || 'default'));
+    localStorage.setItem('masiva-prompt-lang', String(store.promptLang || 'en'));
+    localStorage.setItem('masiva-project-groups', JSON.stringify(store.projectGroups || []));
+    localStorage.setItem('masiva-active-group', String(store.activeProjectGroupId || ''));
+    localStorage.setItem('masiva-msg-feedback', JSON.stringify(store.likedMessages || {}));
   } catch {
     /* ignore storage quota/security errors */
   }
+}
+
+export function createProjectGroup({ name, description, emoji, color }) {
+  const cleanName = String(name || '').trim().slice(0, 50);
+  if (!cleanName) return null;
+  const group = {
+    id: `grp-${Date.now().toString(36)}`,
+    name: cleanName,
+    description: String(description || '').trim().slice(0, 180),
+    emoji: String(emoji || '🚀'),
+    color: String(color || '#67b8ff'),
+    chatIds: [],
+  };
+  store.projectGroups = [group, ...(Array.isArray(store.projectGroups) ? store.projectGroups : [])];
+  store.activeProjectGroupId = group.id;
+  persistUiPrefs();
+  return group;
+}
+
+export function assignChatToProjectGroup(chatId, groupId) {
+  const cid = Number(chatId);
+  if (!Number.isFinite(cid)) return;
+  store.projectGroups = (store.projectGroups || []).map((g) => {
+    const ids = Array.isArray(g.chatIds) ? g.chatIds.filter((x) => Number(x) !== cid) : [];
+    if (g.id === groupId) ids.unshift(cid);
+    return { ...g, chatIds: ids };
+  });
+  persistUiPrefs();
+}
+
+export function deleteProjectGroup(groupId) {
+  store.projectGroups = (store.projectGroups || []).filter((g) => g.id !== groupId);
+  if (store.activeProjectGroupId === groupId) store.activeProjectGroupId = null;
+  persistUiPrefs();
+}
+
+export function getActiveProjectGroup() {
+  if (!store.activeProjectGroupId) return null;
+  return (store.projectGroups || []).find((g) => g.id === store.activeProjectGroupId) || null;
 }
 
 export function getActiveProfile() {

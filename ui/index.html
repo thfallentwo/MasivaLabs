@@ -113,6 +113,7 @@
             <span class="dot-live"></span>
             <span id="project-name">Masiva Labs</span>
           </div>
+          <div id="project-group-pill" hidden></div>
           <div id="mcp-presence" class="presence-strip"></div>
         </div>
 
@@ -123,6 +124,10 @@
         </div>
 
         <div class="topbar-right">
+          <button type="button" class="pill-chip" id="btn-incognito-chat" title="Geçici Sohbet (24 saat sonra otomatik silinir)">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/></svg>
+            <span id="incognito-btn-label">Geçici</span>
+          </button>
           <button type="button" class="pill-chip accent-chip" id="btn-handoff-quick" title="Bağlamı başka ajana devret">
             Limit Devri
           </button>
@@ -137,6 +142,7 @@
       </header>
 
       <section id="stream-wrap" class="stream-wrap">
+        <nav id="msg-minimap-rail" class="msg-minimap-rail" aria-label="Mesaj gezintisi"></nav>
         <div id="hero-empty" class="hero-empty">
           <h1 class="hero-title">Nereden başlayalım?</h1>
           <p class="hero-sub">Çoklu ajan kodlama, otomatik diff denetimi ve sıfır kopyala-yapıştır bağlam devri.</p>
@@ -153,6 +159,8 @@
       <div class="composer-dock">
         <div class="composer-halo" aria-hidden="true"></div>
         <div id="composer-wrap" class="composer-wrap">
+          <div id="model-advisor-bar" class="model-advisor-bar" hidden></div>
+          <div id="slash-popover" class="slash-popover" aria-hidden="true"></div>
           <div id="plus-popover" class="plus-popover" aria-hidden="true"></div>
           <div id="mcp-target-popover" class="model-popover mcp-target-popover" aria-hidden="true"></div>
           <div id="model-popover" class="model-popover" aria-hidden="true"></div>
@@ -161,7 +169,7 @@
             <textarea
               id="prompt-input"
               rows="1"
-              placeholder="Ajanlara görev ver..."
+              placeholder="Ajanlara görev ver... (/ komutlar, Ctrl+K çevir)"
               autocomplete="off"
               spellcheck="false"
             ></textarea>
@@ -169,6 +177,10 @@
             <div class="composer-bar">
               <div class="composer-tools">
                 <button type="button" id="btn-composer-plus" class="plus-btn" title="Ekle / Yükle" aria-expanded="false">+</button>
+                <div id="lang-picker-slot"></div>
+                <button type="button" id="btn-translate-prompt" class="tool-toggle" title="Promptu seçili dile çevir (Ctrl+K)">
+                  Ctrl+K Çevir
+                </button>
                 <div id="task-submode-slot"></div>
                 <button type="button" id="btn-write-toggle" class="tool-toggle" hidden title="Yazıcı ajanın dosyaları düzenlemesine izin ver">
                   Dosya Yazma
@@ -203,6 +215,7 @@
         <div class="rp-tabs" role="tablist">
           <button type="button" class="rp-tab active" data-rp-tab="live" role="tab">Canlı</button>
           <button type="button" class="rp-tab" data-rp-tab="memory" role="tab">Hafıza</button>
+          <button type="button" class="rp-tab" data-rp-tab="sources" role="tab">Kaynaklar</button>
           <button type="button" class="rp-tab" data-rp-tab="locks" role="tab">Kilitler</button>
           <button type="button" class="rp-tab" data-rp-tab="files" role="tab">Dosyalar</button>
         </div>

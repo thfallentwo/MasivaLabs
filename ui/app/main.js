@@ -3,12 +3,15 @@ import { wireCustomSelects } from './customSelect.js';
 import { getSessionRollups, renderRightPanel, renderViewOverlay } from './panels.js';
 import {
   expandedMessages,
+  getMatchingSlashCommands,
   isActiveChatLocked,
   renderAll,
   renderComposerState,
   renderMessages,
+  renderModelAdvisor,
   renderPopovers,
   renderSidebar,
+  renderSlashPopover,
   renderTopbar,
   setCanvasSendHandler,
   showToast,
@@ -18,6 +21,9 @@ import {
   EFFORT_LABELS,
   EFFORT_STOPS,
   addUserProfile,
+  assignChatToProjectGroup,
+  createProjectGroup,
+  deleteProjectGroup,
   getChatMode,
   lockChatMode,
   persistUiPrefs,
@@ -96,7 +102,7 @@ function ensureActiveChatLockFromEvents() {
 }
 
 async function refreshFast() {
-  const [memRes, keysRes, skillsRes, treeRes, gitRes, usageRes, prefsRes] = await Promise.allSettled([
+  const [memRes, keysRes, skillsRes, treeRes, gitRes, usageRes, prefsRes, srcRes] = await Promise.allSettled([
     apiGet('/api/memory'),
     apiGet('/api/settings/api-keys'),
     apiGet('/api/skills'),
@@ -104,12 +110,14 @@ async function refreshFast() {
     apiGet('/api/git/status'),
     apiGet('/api/usage'),
     apiGet('/api/agents/prefs'),
+    apiGet('/api/project/sources'),
   ]);
   if (memRes.status === 'fulfilled') store.memory = memRes.value;
   if (keysRes.status === 'fulfilled') store.apiKeys = keysRes.value.keys ?? [];
   if (skillsRes.status === 'fulfilled') store.skills = skillsRes.value.skills ?? [];
   if (treeRes.status === 'fulfilled') store.treeFiles = treeRes.value.files ?? [];
   if (gitRes.status === 'fulfilled') store.gitStatus = gitRes.value;
+  if (srcRes.status === 'fulfilled') store.projectSources = srcRes.value.sources ?? [];
   if (usageRes.status === 'fulfilled') {
     store.usage = usageRes.value;
     if (usageRes.value?.profileStats) store.profileStats = usageRes.value.profileStats;
@@ -119,6 +127,80 @@ async function refreshFast() {
     if (prefsRes.value?.profileStats) store.profileStats = prefsRes.value.profileStats;
   }
   renderAll();
+}
+
+function playIncognitoWaveAnimation() {
+  const cv = document.createElement('canvas');
+  cv.className = 'incognito-wave-canvas';
+  document.body.appendChild(cv);
+  const w = (cv.width = window.innerWidth);
+  const h = (cv.height = window.innerHeight);
+  const ctx = cv.getContext('2d');
+  if (!ctx) {
+    cv.remove();
+    return;
+  }
+  const cols = 38;
+  const rows = 22;
+  const start = performance.now();
+  const dur = 1100;
+  const rgb = document.documentElement.getAttribute('data-theme') === 'light' ? '15, 23, 42' : '220, 232, 255';
+
+  function frame(now) {
+    const t = Math.min(1, (now - start) / dur);
+    ctx.clearRect(0, 0, w, h);
+    const fade = t < 0.25 ? t / 0.25 : 1 - (t - 0.25) / 0.75;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const nx = (c / (cols - 1) - 0.5) * 2;
+        const ny = (r / (rows - 1) - 0.5) * 2;
+        const wave = Math.sin(c * 0.35 - t * 9) * Math.cos(r * 0.4 - t * 6);
+        const depth = 1 + (ny + wave * 0.22) * 0.35;
+        const px = w * 0.5 + (nx * w * 0.56) / Math.max(0.45, depth);
+        const py = h * 0.52 + (ny * h * 0.45 + wave * 28) / Math.max(0.45, depth);
+        const rad = Math.max(0.8, 2.2 / Math.max(0.5, depth));
+        ctx.fillStyle = `rgba(${rgb}, ${(0.55 * fade * Math.min(1, depth)).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (t < 1) requestAnimationFrame(frame);
+    else cv.remove();
+  }
+  requestAnimationFrame(frame);
+}
+
+async function runPromptTranslate() {
+  const input = document.getElementById('prompt-input');
+  const raw = input?.value?.trim() || '';
+  if (!raw) return showToast('Çevirmek için önce bir metin yaz');
+  store.translating = true;
+  renderComposerState();
+  try {
+    const res = await apiPost('/api/translate', { text: raw, targetLang: store.promptLang || 'en' });
+    if (input && res.translated) {
+      input.value = res.translated;
+      autoResizePrompt(input);
+      showToast(`Çevrildi (${(store.promptLang || 'en').toUpperCase()} · ${res.provider || 'translator'})`);
+    }
+  } catch (err) {
+    showToast(err?.message || 'Çeviri başarısız');
+  } finally {
+    store.translating = false;
+    renderComposerState();
+  }
+}
+
+function insertSlashCommand(cmd) {
+  const input = document.getElementById('prompt-input');
+  if (!input) return;
+  input.value = input.value.replace(/(?:^|\s)\/[a-zA-Z0-9_-]*$/, (m) => (m.startsWith(' ') ? ' ' : '') + cmd + ' ');
+  store.slashOpen = false;
+  store.slashIdx = 0;
+  renderSlashPopover();
+  autoResizePrompt(input);
+  input.focus();
 }
 
 async function refreshMetadata() {
@@ -262,7 +344,13 @@ async function submitPrompt() {
     store.pendingBundle = null;
     renderComposerState();
 
-    const mode = store.topMode === 'direct' ? 'direct' : store.taskSubMode || 'code_review';
+    const mode = /^\/consultation(?:\s|$)/i.test(textToSend)
+      ? 'debate'
+      : /^\/review(?:\s|$)/i.test(textToSend)
+        ? 'code_review'
+        : store.topMode === 'direct'
+          ? 'direct'
+          : store.taskSubMode || 'code_review';
     const orcRes = await apiPost('/api/orchestrate', {
       mode,
       prompt: textToSend,
@@ -354,8 +442,38 @@ function wireEvents() {
     submitPrompt();
   });
 
-  input?.addEventListener('input', () => autoResizePrompt(input));
+  input?.addEventListener('input', () => {
+    autoResizePrompt(input);
+    store.slashOpen = true;
+    store.slashIdx = 0;
+    renderSlashPopover();
+    renderModelAdvisor();
+  });
   input?.addEventListener('keydown', (e) => {
+    const matches = getMatchingSlashCommands(input.value);
+    if (matches && matches.length && store.slashOpen !== false) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const dir = e.key === 'ArrowDown' ? 1 : -1;
+        store.slashIdx = ((store.slashIdx || 0) + dir + matches.length) % matches.length;
+        renderSlashPopover();
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        const picked = matches[store.slashIdx || 0];
+        if (picked) {
+          e.preventDefault();
+          insertSlashCommand(picked.cmd);
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        store.slashOpen = false;
+        renderSlashPopover();
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submitPrompt();
@@ -363,6 +481,23 @@ function wireEvents() {
   });
 
   wireCustomSelects(async (name, value) => {
+    if (name === 'promptLang') {
+      store.promptLang = value || 'en';
+      persistUiPrefs();
+      return;
+    }
+    if (name.startsWith('role-assign-')) {
+      const id = Number(name.slice('role-assign-'.length));
+      if (Number.isInteger(id) && id > 0) {
+        try {
+          await apiPost('/api/roles/assign', { id, agent: value || null });
+          showToast('Görev ajanı güncellendi');
+        } catch (err) {
+          showToast(err?.message || 'Atama başarısız');
+        }
+      }
+      return;
+    }
     if (name === 'taskSubMode') {
       store.taskSubMode = value || 'code_review';
       renderComposerState();
@@ -433,7 +568,10 @@ function wireEvents() {
 
   document.getElementById('btn-new-chat')?.addEventListener('click', async () => {
     try {
-      await apiPost('/api/chats/new', {});
+      const chat = await apiPost('/api/chats/new', {});
+      if (store.activeProjectGroupId && chat?.id != null) {
+        assignChatToProjectGroup(chat.id, store.activeProjectGroupId);
+      }
       store.activeView = null;
       store.plusPopoverOpen = false;
       store.modelPopoverOpen = false;
@@ -443,14 +581,79 @@ function wireEvents() {
     }
   });
 
-  document.getElementById('btn-new-project')?.addEventListener('click', () => {
-    store.sidebarExpanded = true;
-    store.projectFormOpen = !store.projectFormOpen;
-    saveLayoutToggles();
-    renderSidebar();
-    if (store.projectFormOpen) {
-      document.getElementById('proj-dir-input')?.focus();
+  document.getElementById('btn-incognito-chat')?.addEventListener('click', async () => {
+    try {
+      playIncognitoWaveAnimation();
+      await apiPost('/api/chats/new', { incognito: true });
+      store.activeView = null;
+      showToast('Geçici sohbet açıldı (24 saat sonra silinir)');
+    } catch (e) {
+      showToast(e.message);
     }
+  });
+
+  document.getElementById('btn-translate-prompt')?.addEventListener('click', () => {
+    runPromptTranslate();
+  });
+
+  document.getElementById('btn-new-project')?.addEventListener('click', () => {
+    store.activeView = 'project_create';
+    renderAll();
+    setTimeout(() => document.getElementById('grp-name-input')?.focus(), 20);
+  });
+
+  // Drag-and-drop chats into Project Groups
+  document.getElementById('sidebar-chats')?.addEventListener('dragstart', (e) => {
+    const row = e.target instanceof Element ? e.target.closest('[data-drag-chat]') : null;
+    if (!row || !e.dataTransfer) return;
+    e.dataTransfer.setData('text/plain', String(row.dataset.dragChat || ''));
+    e.dataTransfer.effectAllowed = 'move';
+  });
+
+  const projListEl = document.getElementById('sidebar-projects');
+  projListEl?.addEventListener('dragover', (e) => {
+    const row = e.target instanceof Element ? e.target.closest('[data-group-drop]') : null;
+    if (!row) return;
+    e.preventDefault();
+    row.classList.add('is-drag-over');
+  });
+  projListEl?.addEventListener('dragleave', (e) => {
+    const row = e.target instanceof Element ? e.target.closest('[data-group-drop]') : null;
+    row?.classList.remove('is-drag-over');
+  });
+  projListEl?.addEventListener('drop', (e) => {
+    const row = e.target instanceof Element ? e.target.closest('[data-group-drop]') : null;
+    if (!row) return;
+    e.preventDefault();
+    row.classList.remove('is-drag-over');
+    const chatId = e.dataTransfer?.getData('text/plain');
+    const groupId = row.dataset.groupDrop;
+    if (chatId && groupId) {
+      assignChatToProjectGroup(chatId, groupId);
+      renderSidebar();
+      showToast('Sohbet proje grubuna taşındı');
+    }
+  });
+
+  // Update active dot in left-edge minimap on scroll
+  document.getElementById('stream-wrap')?.addEventListener('scroll', (e) => {
+    const wrap = e.currentTarget;
+    if (!(wrap instanceof Element)) return;
+    const nodes = Array.from(wrap.querySelectorAll('[data-msg-node]'));
+    if (!nodes.length) return;
+    const mid = wrap.getBoundingClientRect().top + wrap.clientHeight * 0.4;
+    let bestId = nodes[0].dataset.msgNode;
+    let bestDist = Infinity;
+    for (const el of nodes) {
+      const dist = Math.abs(el.getBoundingClientRect().top - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = el.dataset.msgNode;
+      }
+    }
+    document.querySelectorAll('#msg-minimap-rail .minimap-dot').forEach((d) => {
+      d.classList.toggle('active', d.dataset.jumpMsg === bestId);
+    });
   });
 
   document.getElementById('btn-handoff-quick')?.addEventListener('click', () => {
@@ -664,6 +867,12 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      runPromptTranslate();
+      return;
+    }
+
     if ((e.ctrlKey || e.metaKey) && e.key === ',') {
       e.preventDefault();
       store.activeView = 'settings';
@@ -874,8 +1083,7 @@ function wireEvents() {
       if (viewBtn) {
         const nextView = viewBtn.dataset.view;
         if (nextView === 'customization') {
-          store.activeView = 'settings';
-          store.settingsTab = 'appearance';
+          store.activeView = store.activeView === 'customization' ? null : 'customization';
         } else if (nextView === 'profile') {
           store.activeView = 'settings';
           store.settingsTab = 'account';
@@ -888,7 +1096,7 @@ function wireEvents() {
         renderAll();
         if (store.activeView === 'agents') {
           refreshMetadata();
-        } else if (store.activeView && store.activeView !== 'canvas') {
+        } else if (store.activeView && store.activeView !== 'canvas' && store.activeView !== 'project_create') {
           refreshFast();
         }
         return;
@@ -1035,6 +1243,208 @@ function wireEvents() {
       if (mcpTab) {
         store.mcpClientTab = mcpTab.dataset.mcpTab;
         renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      const pickSlash = t.closest('[data-pick-slash]');
+      if (pickSlash) {
+        insertSlashCommand(pickSlash.dataset.pickSlash || '/goal');
+        return;
+      }
+
+      const advPick = t.closest('[data-advisor-pick]');
+      if (advPick) {
+        const ag = advPick.dataset.advisorPick;
+        if (ag) {
+          if (store.topMode === 'direct') store.selectedAgents = [ag];
+          else if (!store.selectedAgents.includes(ag)) store.selectedAgents.push(ag);
+          renderComposerState();
+          renderModelAdvisor();
+          renderPopovers();
+          showToast(`Önerilen ajan seçildi: ${ag}`);
+        }
+        return;
+      }
+
+      if (t.id === 'btn-advisor-dismiss') {
+        store.advisorDismissedFor = (document.getElementById('prompt-input')?.value || '').trim();
+        renderModelAdvisor();
+        return;
+      }
+
+      const jumpDot = t.closest('[data-jump-msg]');
+      if (jumpDot) {
+        const targetNode = document.querySelector(`[data-msg-node="${CSS.escape(jumpDot.dataset.jumpMsg)}"]`);
+        targetNode?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+
+      const likeBtn = t.closest('[data-msg-like], [data-msg-dislike]');
+      if (likeBtn) {
+        const isLike = Boolean(likeBtn.dataset.msgLike);
+        const id = isLike ? likeBtn.dataset.msgLike : likeBtn.dataset.msgDislike;
+        const ag = likeBtn.dataset.msgAgent || 'agent';
+        const prev = store.likedMessages?.[id];
+        const kind = isLike ? 'like' : 'dislike';
+        if (prev === kind) {
+          delete store.likedMessages[id];
+          await apiPost('/api/agents/feedback', { agent: ag, kind, delta: -1 });
+        } else {
+          if (prev) await apiPost('/api/agents/feedback', { agent: ag, kind: prev, delta: -1 });
+          store.likedMessages[id] = kind;
+          await apiPost('/api/agents/feedback', { agent: ag, kind, delta: 1 });
+        }
+        persistUiPrefs();
+        await refreshFast();
+        return;
+      }
+
+      const branchBtn = t.closest('[data-msg-branch]');
+      if (branchBtn) {
+        const fromEventId = Number(branchBtn.dataset.msgBranch);
+        await apiPost('/api/chats/branch', Number.isFinite(fromEventId) ? { fromEventId } : {});
+        showToast('Yeni dal (branch) sohbeti açıldı');
+        return;
+      }
+
+      const custTab = t.closest('[data-cust-tab]');
+      if (custTab) {
+        store.customizationTab = custTab.dataset.custTab === 'skills' ? 'skills' : 'tasks';
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      if (t.id === 'btn-create-role') {
+        const title = document.getElementById('new-role-title')?.value?.trim() || '';
+        const description = document.getElementById('new-role-desc')?.value?.trim() || '';
+        const agent = document.getElementById('new-role-agent')?.dataset?.value || null;
+        if (!title) return showToast('Görev adı boş olamaz');
+        await apiPost('/api/roles/create', { title, description, agent });
+        showToast(`Görev eklendi: ${title}`);
+        return;
+      }
+
+      const delRole = t.closest('[data-del-role]');
+      if (delRole) {
+        await apiPost('/api/roles/delete', { id: Number(delRole.dataset.delRole) });
+        showToast('Görev silindi');
+        return;
+      }
+
+      const archChat = t.closest('[data-archive-chat]');
+      if (archChat) {
+        await apiPost('/api/chats/archive', { id: Number(archChat.dataset.archiveChat), archived: true });
+        showToast('Sohbet arşive alındı');
+        return;
+      }
+
+      const unarchChat = t.closest('[data-unarchive-chat]');
+      if (unarchChat) {
+        await apiPost('/api/chats/archive', { id: Number(unarchChat.dataset.unarchiveChat), archived: false });
+        renderViewOverlay(handleCanvasSend);
+        showToast('Sohbet arşivden çıkarıldı');
+        return;
+      }
+
+      if (t.id === 'btn-purge-archived') {
+        const res = await apiPost('/api/chats/purge-archived', {});
+        renderViewOverlay(handleCanvasSend);
+        showToast(`${res.deleted || 0} arşivlenmiş sohbet temizlendi`);
+        return;
+      }
+
+      const pickEmoji = t.closest('[data-pick-grp-emoji]');
+      if (pickEmoji) {
+        store.newGroupDraft = { ...(store.newGroupDraft || {}), emoji: pickEmoji.dataset.pickGrpEmoji };
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      const pickColor = t.closest('[data-pick-grp-color]');
+      if (pickColor) {
+        store.newGroupDraft = { ...(store.newGroupDraft || {}), color: pickColor.dataset.pickGrpColor };
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      if (t.id === 'btn-cancel-grp') {
+        store.activeView = null;
+        renderAll();
+        return;
+      }
+
+      if (t.id === 'btn-confirm-create-grp') {
+        const name = document.getElementById('grp-name-input')?.value?.trim() || '';
+        const description = document.getElementById('grp-desc-input')?.value?.trim() || '';
+        if (!name) return showToast('Proje grup adı girin');
+        const fileInp = document.getElementById('grp-files-input');
+        const files = fileInp instanceof HTMLInputElement ? Array.from(fileInp.files || []) : [];
+        if (files.length) {
+          const payload = await Promise.all(
+            files.slice(0, 30).map(async (f) => ({ name: f.name, dataBase64: await readFileAsBase64(f) })),
+          );
+          const upRes = await apiPost('/api/project/sources/upload', { files: payload });
+          store.projectSources = upRes.sources ?? store.projectSources;
+        }
+        createProjectGroup({
+          name,
+          description,
+          emoji: store.newGroupDraft?.emoji || '🚀',
+          color: store.newGroupDraft?.color || '#67b8ff',
+        });
+        store.activeView = null;
+        renderAll();
+        showToast(`Proje grubu oluşturuldu: ${name}`);
+        return;
+      }
+
+      const selGrp = t.closest('[data-select-group]');
+      if (selGrp) {
+        const gid = selGrp.dataset.selectGroup || null;
+        store.activeProjectGroupId = gid || null;
+        persistUiPrefs();
+        if (gid) {
+          store.rightTab = 'sources';
+          store.rightPanelOpen = true;
+        }
+        renderAll();
+        return;
+      }
+
+      const delGrp = t.closest('[data-del-group]');
+      if (delGrp) {
+        deleteProjectGroup(delGrp.dataset.delGroup);
+        renderAll();
+        showToast('Proje grubu kaldırıldı');
+        return;
+      }
+
+      if (t.id === 'btn-upload-source') {
+        const inp = document.getElementById('source-upload-input');
+        if (inp) {
+          inp.onchange = async (ev) => {
+            const files = Array.from(ev.target?.files || []);
+            ev.target.value = '';
+            if (!files.length) return;
+            const payload = await Promise.all(
+              files.slice(0, 30).map(async (f) => ({ name: f.name, dataBase64: await readFileAsBase64(f) })),
+            );
+            const res = await apiPost('/api/project/sources/upload', { files: payload });
+            store.projectSources = res.sources ?? [];
+            renderRightPanel();
+            showToast(`${files.length} kaynak dosyası eklendi`);
+          };
+          inp.click();
+        }
+        return;
+      }
+
+      const delSrc = t.closest('[data-del-source]');
+      if (delSrc) {
+        const res = await apiPost('/api/project/sources/delete', { name: delSrc.dataset.delSource });
+        store.projectSources = res.sources ?? [];
+        renderRightPanel();
+        showToast('Kaynak silindi');
         return;
       }
 

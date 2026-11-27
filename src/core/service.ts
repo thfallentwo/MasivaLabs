@@ -31,6 +31,11 @@ import type {
   StateSnapshot,
 } from './types';
 
+const DEFAULT_ROLES: Array<[string, string]> = [
+  ['Çevirmen', 'Limiti bol ve hızlı modellerle (DeepSeek, Gemini CLI, Ollama veya Google Çeviri) prompttaki teknik terimleri koruyarak seçilen dile çevirir.'],
+  ['Araştırmacı', 'Web, dokümantasyon ve kod tabanında araştırma yapıp ekip için kısa ve net teknik özet üretir.'],
+];
+
 export interface SynergyOptions {
   root: string;
   clock?: () => number;
@@ -76,7 +81,26 @@ export class Synergy {
     this.lockTtlMs = opts.lockTtlMs ?? 10 * 60_000;
     this.maxEvents = opts.maxEvents ?? 5000;
     this.ensureDefaultChat();
+    this.seedDefaultRoles();
     this.prune();
+  }
+
+  private seedDefaultRoles(): void {
+    const done = this.db.prepare("SELECT value FROM meta WHERE key='roles_v3_seeded'").get() as
+      | { value: string }
+      | undefined;
+    if (done?.value === '1') return;
+    const now = this.clock();
+    const existing = new Set(
+      (this.db.prepare('SELECT title FROM roles').all() as Array<{ title: string }>).map((r) => r.title),
+    );
+    const stmt = this.db.prepare('INSERT INTO roles(title,description,agent,ts) VALUES(?,?,NULL,?)');
+    for (const [title, description] of DEFAULT_ROLES) {
+      if (!existing.has(title)) stmt.run(title, description, now);
+    }
+    this.db
+      .prepare("INSERT INTO meta(key,value) VALUES('roles_v3_seeded','1') ON CONFLICT(key) DO UPDATE SET value='1'")
+      .run();
   }
 
   sweepExpiredChats(): number {

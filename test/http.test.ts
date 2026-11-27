@@ -246,7 +246,9 @@ describe('dashboard server', () => {
 
     const del = await (await postJson(base, '/api/roles/delete', { id: created.id }, h)).json();
     expect(del).toEqual({ deleted: true });
-    expect(svc.listRoles()).toHaveLength(0);
+    expect(svc.listRoles().some((r) => r.id === created.id)).toBe(false);
+    expect(svc.listRoles().some((r) => r.title === 'Çevirmen')).toBe(true);
+    expect(svc.listRoles().some((r) => r.title === 'Araştırmacı')).toBe(true);
   });
 
   it('supports multi-chat endpoints and opening another project folder', async () => {

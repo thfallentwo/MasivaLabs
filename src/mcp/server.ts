@@ -3,7 +3,7 @@ import { z } from 'zod';
 import pkg from '../../package.json';
 import { normalizeAgent } from '../core/agents';
 import { createSkill } from '../core/customization';
-import { buildSharedContextPrompt, recordHandoff } from '../core/memory';
+import { appendMemoryDecision, buildSharedContextPrompt, recordHandoff, setProjectGoal } from '../core/memory';
 import { queryPerplexityApi } from '../core/perplexity';
 import { ACTIONS } from '../core/protocol';
 import type { Synergy } from '../core/service';
@@ -158,6 +158,28 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
       reply(() => {
         who(a.agent_name);
         return buildSharedContextPrompt(svc, { includeDiff: a.include_diff !== false, maxEvents: 10 });
+      }),
+  );
+
+  server.registerTool(
+    'save_project_memory',
+    {
+      description: 'Save a persistent project goal or decision into local .synergy/memory.json and context.md.',
+      inputSchema: {
+        goal: z.string().optional(),
+        decision: z.string().optional(),
+        agent_name: name,
+      },
+    },
+    (a) =>
+      reply(() => {
+        const whoAgent = who(a.agent_name);
+        if (a.goal && a.goal.trim()) setProjectGoal(svc.root, a.goal);
+        if (a.decision && a.decision.trim()) {
+          appendMemoryDecision(svc.root, whoAgent, a.decision);
+          svc.postNotice(whoAgent, `Saved to project memory: ${a.decision.trim().slice(0, 140)}`);
+        }
+        return 'OK memory saved';
       }),
   );
 

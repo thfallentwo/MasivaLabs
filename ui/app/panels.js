@@ -30,6 +30,11 @@ const LANG_OPTIONS = [
   { value: 'ja', label: '日本語 (ja)' },
 ];
 
+export { LANG_OPTIONS };
+
+const PROJECT_EMOJIS = ['🚀', '⚡', '🧠', '🎨', '🛠️', '📦', '🔐', '🧪', '🌐', '📚'];
+const PROJECT_COLORS = ['#67b8ff', '#34d399', '#a78bfa', '#fbbf24', '#fb7185', '#ff8a3d'];
+
 const AGENT_API_PROVIDER_MAP = {
   codex: 'openai',
   openai: 'openai',
@@ -72,6 +77,14 @@ const LUCIDE_PATHS = {
   lock: '<rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
   folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />',
+  archive: '<rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" />',
+  help: '<circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><path d="M12 17h.01" />',
+  thumbsUp: '<path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z" />',
+  thumbsDown: '<path d="M17 14V2" /><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z" />',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />',
+  branch: '<line x1="6" x2="6" y1="3" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" />',
+  sources: '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" /><polyline points="14 2 14 8 20 8" />',
+  tasks: '<path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />',
 };
 
 export function lucideIcon(name, cls = '') {
@@ -85,9 +98,10 @@ const SETTINGS_CATEGORIES = [
   { id: 'account', label: 'Hesap & Profil', icon: 'user' },
   { id: 'appearance', label: 'Görünüm', icon: 'palette' },
   { id: 'general', label: 'Genel & Dil', icon: 'sliders' },
-  { id: 'skills', label: 'Yetenekler', icon: 'cpu' },
   { id: 'git', label: 'Git & Bağlantılar', icon: 'git' },
   { id: 'shortcuts', label: 'Kısayollar', icon: 'keyboard' },
+  { id: 'archive', label: 'Arşiv', icon: 'archive' },
+  { id: 'help', label: 'Yardım', icon: 'help' },
 ];
 
 let cleanupCanvas = null;
@@ -568,6 +582,10 @@ export function renderRightPanel() {
     body.innerHTML = renderMemoryTab();
     return;
   }
+  if (tab === 'sources') {
+    body.innerHTML = renderSourcesTab();
+    return;
+  }
   if (tab === 'locks') {
     body.innerHTML = renderLocksTab();
     return;
@@ -577,6 +595,39 @@ export function renderRightPanel() {
     return;
   }
   body.innerHTML = renderLiveTab();
+}
+
+function renderSourcesTab() {
+  const sources = store.projectSources ?? [];
+  return `
+    <div class="card">
+      <div class="card-title">
+        <span style="display:inline-flex;align-items:center;gap:6px">${lucideIcon('sources')} Proje & Sohbet Kaynakları (${sources.length})</span>
+        <button type="button" class="btn btn-primary" id="btn-upload-source">+ Dosya Ekle</button>
+      </div>
+      <div class="card-desc">Buraya eklenen dosyalar sohbet boyunca .synergy/sources içinde saklanır; tüm ajanlar istedikleri zaman okuyabilir.</div>
+      ${
+        sources.length
+          ? `<div class="live-activity-list" style="margin-top:8px">
+              ${sources
+                .map(
+                  (s) => `
+                <div class="list-item">
+                  <div style="min-width:0">
+                    <div class="mono-text" style="font-size:12px;font-weight:600">${escapeHtml(s.name)}</div>
+                    <div class="muted-sub">${formatCompact(s.size || 0)} B · ${escapeHtml(s.mime || 'dosya')}</div>
+                  </div>
+                  <button type="button" class="sub-chip" data-del-source="${escapeHtml(s.name)}">Sil</button>
+                </div>
+              `,
+                )
+                .join('')}
+            </div>`
+          : '<div class="card-desc" style="margin-top:8px">Henüz kaynak dosyası eklenmedi (opsiyonel).</div>'
+      }
+      <input type="file" id="source-upload-input" multiple hidden />
+    </div>
+  `;
 }
 
 function getAgentMcpSnippet(agentSlug) {
@@ -730,18 +781,25 @@ function buildSettingsRows() {
     ? new Date(stats.record5hAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })
     : 'Henüz kayıt yok';
 
+  let topLikedAgent = null;
+  let topLikedScore = 0;
+  for (const [ag, pref] of Object.entries(store.prefs || {})) {
+    const likes = Number(pref?.likes) || 0;
+    const dislikes = Number(pref?.dislikes) || 0;
+    const score = likes - dislikes;
+    if (likes > 0 && score >= topLikedScore) {
+      topLikedScore = score;
+      topLikedAgent = { agent: ag, likes, dislikes };
+    }
+  }
+
   const curLang =
     document.getElementById('lang-select')?.dataset?.value ||
     store.state?.lang ||
     'tr';
-  const skills = store.skills ?? [];
-  const curSkillAgent = document.getElementById('skill-agent-select')?.dataset?.value ?? '';
-  const skillAgentOptions = [
-    { value: '', label: 'Tüm Ajanlar' },
-    ...store.catalog.map((a) => ({ value: a.agent, label: a.display })),
-  ];
   const git = store.gitStatus || {};
   const pplxKey = (store.apiKeys ?? []).find((k) => k.provider === 'perplexity');
+  const archivedChats = (store.state?.chats ?? []).filter((c) => c.archived);
   const activeProf = getActiveProfile();
   const profList = Array.isArray(store.userProfiles) && store.userProfiles.length ? store.userProfiles : [activeProf];
 
@@ -810,6 +868,14 @@ function buildSettingsRows() {
               <div class="stat-val">${activeAgents.filter((a) => a.status !== 'offline').length}</div>
               <div class="stat-lbl">Çevrimiçi Ajan</div>
             </div>
+          </div>
+          <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span class="muted-sub">En Çok Beğenilen Ajan</span>
+            ${
+              topLikedAgent
+                ? `<span class="sub-chip active" style="display:inline-flex;align-items:center;gap:6px"><img class="chip-logo" src="${agentIconPath(topLikedAgent.agent)}" alt="" />${escapeHtml(agentDisplay(topLikedAgent.agent))} · 👍 ${topLikedAgent.likes}</span>`
+                : '<span class="muted-sub">Henüz oylama yok</span>'
+            }
           </div>
         </div>
       `,
@@ -984,65 +1050,54 @@ function buildSettingsRows() {
       `,
     },
 
-    // Skills
+    // Archive
     {
-      cat: 'skills',
-      catLabel: 'Yetenekler',
-      title: 'Yüklü Yetenekler (Skills)',
-      keywords: 'yetenek skill workspace talimat .agents/skills',
+      cat: 'archive',
+      catLabel: 'Arşiv',
+      title: 'Arşivlenen Sohbetler',
+      keywords: 'arşiv sohbet geri yükle temizle sil eski chat',
       html: `
-        <div class="settings-row-stack">
-          <div class="settings-row-info">
-            <div class="settings-row-title">Yüklü Yetenekler (${skills.length})</div>
-            <div class="card-desc">.agents/skills klasöründe tanımlı ajan yetenekleri.</div>
+        <div class="card">
+          <div class="card-title">
+            <span>Arşivlenen Sohbetler (${archivedChats.length})</span>
+            ${archivedChats.length ? '<button type="button" class="btn" id="btn-purge-archived">Arşivi Temizle</button>' : ''}
           </div>
-          <div class="skills-list">
-            ${
-              skills.length
-                ? skills
+          <div class="card-desc">Normal sohbetler silinmek yerine arşive alınır. Sadece Geçici (24s) sohbetler otomatik veya elle kalıcı silinir.</div>
+          ${
+            archivedChats.length
+              ? `<div class="live-activity-list" style="margin-top:8px">
+                  ${archivedChats
                     .map(
-                      (s) => `
-                  <div class="list-item">
-                    <div style="min-width:0">
-                      <div style="font-weight:600;font-size:13px">${escapeHtml(s.name)}</div>
-                      <div class="muted-sub">${escapeHtml(s.description)}</div>
+                      (c) => `
+                    <div class="list-item">
+                      <span style="font-size:13px;font-weight:500">${escapeHtml(c.title)}</span>
+                      <button type="button" class="sub-chip" data-unarchive-chat="${c.id}">Geri Yükle</button>
                     </div>
-                    <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
-                      ${s.agent ? `<span class="sub-chip">${escapeHtml(agentDisplay(s.agent))}</span>` : ''}
-                      <span class="agent-badge">${escapeHtml(s.source)}</span>
-                    </div>
-                  </div>
-                `,
+                  `,
                     )
-                    .join('')
-                : '<div class="card-desc">Henüz özel yetenek bulunamadı.</div>'
-            }
-          </div>
+                    .join('')}
+                </div>`
+              : '<div class="card-desc" style="margin-top:8px">Arşivde sohbet bulunmuyor.</div>'
+          }
         </div>
       `,
     },
+
+    // Help
     {
-      cat: 'skills',
-      catLabel: 'Yetenekler',
-      title: 'Yeni Yetenek Oluştur',
-      keywords: 'yeni yetenek ekle oluştur skill.md talimat',
+      cat: 'help',
+      catLabel: 'Yardım',
+      title: 'Masiva Labs Rehberi & Komutlar',
+      keywords: 'yardım help rehber slash komut mcp memory çeviri ctrl+k',
       html: `
-        <div class="settings-row-stack">
-          <div class="settings-row-info">
-            <div class="settings-row-title">Yeni Yetenek Oluştur (.agents/skills)</div>
-            <div class="card-desc">Ajanların okuyabileceği kalıcı talimat paketi ekleyin.</div>
+        <div class="card">
+          <div class="card-title"><span>Hızlı Başlangıç & Özellikler</span></div>
+          <div class="card-desc">
+            <strong>/ Komutları:</strong> Mesaj kutusuna <code>/</code> yazarak <code>/goal</code>, <code>/plan</code>, <code>/explain</code>, <code>/consultation</code>, <code>/review</code>, <code>/think</code> ve <code>/research</code> şablonlarını çağırabilirsin.<br/><br/>
+            <strong>Ctrl+K Çeviri:</strong> Mesaj kutusundaki metni kodlara ve teknik terimlere dokunmadan seçili dile anında çevirir. Customization → Görevler altından çevirmen ajanı seçebilirsin.<br/><br/>
+            <strong>Ortak Hafıza (Memory):</strong> Ajanlar yerel <code>.synergy/context.md</code> hafızasına karar kaydeder ve görev devrinde buradan okur.<br/><br/>
+            <strong>Proje Grupları & Kaynaklar:</strong> Sol menüden grup oluşturup sohbetleri sürükle-bırakla içine taşıyabilir, sağ paneldeki Kaynaklar sekmesinden kalıcı dosya ekleyebilirsin.
           </div>
-          <input id="skill-name-input" class="field" maxlength="20" placeholder="Yetenek adı (1-20 karakter)..." />
-          <input id="skill-desc-input" class="field" placeholder="Kısa açıklama..." />
-          ${renderCustomSelect({
-            id: 'skill-agent-select',
-            name: 'skill-agent',
-            value: curSkillAgent,
-            options: skillAgentOptions,
-            placeholder: 'Hedef ajan...',
-          })}
-          <textarea id="skill-instructions-input" class="field" rows="3" placeholder="Talimatlar (SKILL.md içeriği)..."></textarea>
-          <div><button type="button" class="btn btn-primary" id="btn-create-skill">Yetenek Oluştur</button></div>
         </div>
       `,
     },
@@ -1227,6 +1282,183 @@ function renderClaudeSettingsView() {
   `;
 }
 
+function buildTaskAgentOptions(isTranslator) {
+  const expModels = new Set(['claude', 'claude-code', 'codex', 'openai', 'antigravity']);
+  const recModels = new Set(['deepseek', 'gemini', 'ollama']);
+  const opts = [
+    {
+      value: '',
+      label: isTranslator ? 'Google Çeviri (Varsayılan · Ücretsiz)' : 'Otomatik / Atanmamış',
+    },
+  ];
+  for (const a of store.catalog ?? []) {
+    let suffix = '';
+    if (isTranslator) {
+      if (recModels.has(a.agent)) suffix = ' (Önerilen · Yüksek Limit)';
+      else if (expModels.has(a.agent)) suffix = ' (Önerilmez · Yüksek Maliyet / Düşük Limit)';
+    }
+    opts.push({ value: a.agent, label: `${a.display}${suffix}` });
+  }
+  return opts;
+}
+
+function renderCustomizationView() {
+  const tab = store.customizationTab === 'skills' ? 'skills' : 'tasks';
+  const roles = store.state?.roles ?? [];
+  const skills = store.skills ?? [];
+  const curSkillAgent = document.getElementById('skill-agent-select')?.dataset?.value ?? '';
+  const skillAgentOptions = [
+    { value: '', label: 'Tüm Ajanlar' },
+    ...(store.catalog ?? []).map((a) => ({ value: a.agent, label: a.display })),
+  ];
+
+  const tasksHtml = `
+    <div class="task-cards-list">
+      ${roles
+        .map((r) => {
+          const isFixed = r.title === 'Çevirmen' || r.title === 'Araştırmacı';
+          const isTranslator = r.title.toLowerCase().includes('çevirmen');
+          const opts = buildTaskAgentOptions(isTranslator);
+          return `
+            <div class="task-role-card${isFixed ? ' is-fixed' : ''}">
+              <div style="flex:1;min-width:220px">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                  <strong style="font-size:14px">${escapeHtml(r.title)}</strong>
+                  ${isFixed ? '<span class="agent-badge">Sabit Görev</span>' : ''}
+                </div>
+                <div class="card-desc">${escapeHtml(r.description || 'Özel ajan görevi')}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                ${renderCustomSelect({
+                  id: `role-assign-${r.id}`,
+                  name: `role-assign-${r.id}`,
+                  value: r.agent || '',
+                  options: opts,
+                  placeholder: 'Ajan seç...',
+                })}
+                ${
+                  !isFixed
+                    ? `<button type="button" class="sub-chip" data-del-role="${r.id}">Sil</button>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-title"><span>+ Yeni Görev (Task) Ekle</span></div>
+      <input id="new-role-title" class="field" placeholder="Görev adı (ör: Güvenlik Denetçisi, QA Mühendisi)..." />
+      <input id="new-role-desc" class="field" placeholder="Görevin kısa açıklaması..." />
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        ${renderCustomSelect({
+          id: 'new-role-agent',
+          name: 'new-role-agent',
+          value: '',
+          options: buildTaskAgentOptions(false),
+          placeholder: 'Atanacak ajan...',
+        })}
+        <button type="button" class="btn btn-primary" id="btn-create-role">Görevi Ekle</button>
+      </div>
+    </div>
+  `;
+
+  const skillsHtml = `
+    <div class="skill-card-grid">
+      ${
+        skills.length
+          ? skills
+              .map(
+                (s) => `
+            <div class="skill-visual-card">
+              <div class="skill-card-top">
+                <span class="skill-card-title">${escapeHtml(s.name)}</span>
+                <span class="agent-badge">${escapeHtml(s.source)}</span>
+              </div>
+              <div class="skill-card-desc">${escapeHtml(s.description)}</div>
+              <div class="skill-card-foot">
+                ${
+                  s.agent
+                    ? `<span class="sub-chip" style="display:inline-flex;align-items:center;gap:5px"><img class="chip-logo" src="${agentIconPath(s.agent)}" alt="" />${escapeHtml(agentDisplay(s.agent))}</span>`
+                    : '<span class="sub-chip">Tüm Ajanlar</span>'
+                }
+                ${s.scriptCount ? `<span class="agent-badge">${s.scriptCount} script</span>` : ''}
+                ${s.refCount ? `<span class="agent-badge">${s.refCount} ref</span>` : ''}
+              </div>
+            </div>
+          `,
+              )
+              .join('')
+          : '<div class="card"><div class="card-desc">Henüz özel yetenek bulunmuyor. Aşağıdan görsel bir kart olarak ekleyebilirsin.</div></div>'
+      }
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-title"><span>+ Yeni Yetenek Oluştur</span></div>
+      <div class="profile-form-grid">
+        <input id="skill-name-input" class="field" maxlength="20" placeholder="Yetenek adı (1-20 karakter)..." />
+        <input id="skill-desc-input" class="field" placeholder="Kısa açıklama..." />
+        ${renderCustomSelect({
+          id: 'skill-agent-select',
+          name: 'skill-agent',
+          value: curSkillAgent,
+          options: skillAgentOptions,
+          placeholder: 'Hedef ajan...',
+        })}
+      </div>
+      <textarea id="skill-instructions-input" class="field" rows="3" placeholder="Ajan talimatları (SKILL.md)..."></textarea>
+      <div><button type="button" class="btn btn-primary" id="btn-create-skill">Yetenek Oluştur</button></div>
+    </div>
+  `;
+
+  return `
+    <div>
+      <div class="cust-tabs">
+        <button type="button" class="cust-tab-btn${tab === 'tasks' ? ' active' : ''}" data-cust-tab="tasks">${lucideIcon('tasks')} Görevler (Tasks)</button>
+        <button type="button" class="cust-tab-btn${tab === 'skills' ? ' active' : ''}" data-cust-tab="skills">${lucideIcon('cpu')} Yetenekler (Skills)</button>
+      </div>
+      ${tab === 'tasks' ? tasksHtml : skillsHtml}
+    </div>
+  `;
+}
+
+function renderProjectGroupModal() {
+  const emoji = store.newGroupDraft?.emoji || '🚀';
+  const color = store.newGroupDraft?.color || '#67b8ff';
+  return `
+    <div class="card">
+      <div class="card-title"><span>Yeni Proje Grubu Oluştur</span></div>
+      <div class="card-desc">Projeler; ilgili sohbetleri ve kalıcı kaynak dosyalarını bir araya getiren çalışma gruplarıdır.</div>
+      <input id="grp-name-input" class="field" maxlength="50" placeholder="Proje adı (ör: Mobil Uygulama, Auth Refactor)..." />
+      <input id="grp-desc-input" class="field" maxlength="180" placeholder="Kısa açıklama (opsiyonel)..." />
+      <div>
+        <div class="muted-sub" style="margin-bottom:6px">İkon Seç</div>
+        <div class="emoji-grid">
+          ${PROJECT_EMOJIS.map((em) => `<button type="button" class="emoji-btn${emoji === em ? ' active' : ''}" data-pick-grp-emoji="${em}">${em}</button>`).join('')}
+        </div>
+      </div>
+      <div>
+        <div class="muted-sub" style="margin-bottom:6px">Renk Seç</div>
+        <div class="swatch-grid">
+          ${PROJECT_COLORS.map(
+            (c) => `<button type="button" class="accent-swatch${color === c ? ' active' : ''}" data-pick-grp-color="${c}"><span class="swatch-dot" style="background:${c}"></span></button>`,
+          ).join('')}
+        </div>
+      </div>
+      <div>
+        <div class="muted-sub" style="margin-bottom:6px">Proje İçi Başlangıç Dosyaları (Opsiyonel)</div>
+        <input type="file" id="grp-files-input" multiple class="field" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+        <button type="button" class="btn" id="btn-cancel-grp">İptal</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-create-grp">Grubu Oluştur</button>
+      </div>
+    </div>
+  `;
+}
+
 export function renderViewOverlay(onCanvasSend) {
   const overlay = document.getElementById('view-overlay');
   const titleEl = document.getElementById('view-title');
@@ -1250,8 +1482,7 @@ export function renderViewOverlay(onCanvasSend) {
     return;
   }
 
-  const isSettingsModal =
-    view === 'settings' || view === 'profile' || view === 'customization';
+  const isSettingsModal = view === 'settings' || view === 'profile';
 
   overlay.setAttribute('aria-hidden', 'false');
   overlay.classList.add('is-open');
@@ -1280,6 +1511,18 @@ export function renderViewOverlay(onCanvasSend) {
   if (view === 'agents') {
     titleEl.textContent = 'Ajanlar';
     body.innerHTML = renderAgentsView();
+    return;
+  }
+
+  if (view === 'customization') {
+    titleEl.textContent = 'Customization · Görevler & Yetenekler';
+    body.innerHTML = renderCustomizationView();
+    return;
+  }
+
+  if (view === 'project_create') {
+    titleEl.textContent = 'Proje Grubu Oluştur';
+    body.innerHTML = renderProjectGroupModal();
     return;
   }
 

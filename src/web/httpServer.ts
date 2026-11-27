@@ -45,6 +45,7 @@ import { dbPath, normalizeFile } from '../core/paths';
 import { perplexityKeyStatus, queryPerplexityApi, readPerplexityKey, savePerplexityKey } from '../core/perplexity';
 import { Synergy } from '../core/service';
 import { openDb } from '../core/store';
+import { translatePrompt } from '../core/translate';
 import { listProjectFiles } from '../core/tree';
 import type { AgentView, CommandRow, ProjectMeta, StateSnapshot, UsageItem } from '../core/types';
 import { collectUsageWindow } from '../core/usage';
@@ -215,14 +216,10 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
 
   const currentProjectMeta = (): ProjectMeta => {
     const all = readProjects(projFilePath, activeSvc.root, stripTempProjects);
-    return (
-      all.find((p) => samePath(p.dir, activeSvc.root)) ?? {
-        name: path.basename(activeSvc.root),
-        dir: activeSvc.root,
-        emoji: '🚀',
-        color: '#ff8a3d',
-      }
-    );
+    const hit = all.find((p) => samePath(p.dir, activeSvc.root));
+    const rawName = hit?.name || path.basename(activeSvc.root);
+    const displayName = rawName.toLowerCase() === 'synergy' ? 'Masiva Labs' : rawName;
+    return hit ? { ...hit, name: displayName } : { name: displayName, dir: activeSvc.root, emoji: '🚀', color: '#ff8a3d' };
   };
 
   const mergedState = (): StateSnapshot => {
@@ -760,6 +757,17 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     }
     if (p === '/api/roles/assign') return json(res, 200, activeSvc.assignRole(Number(body.id), body.agent ? String(body.agent) : null));
     if (p === '/api/roles/delete') return json(res, 200, { deleted: activeSvc.deleteRole(Number(body.id)) });
+    if (p === '/api/translate') {
+      const translatorRole = activeSvc.listRoles().find((r) => r.title.toLowerCase().includes('çevirmen'));
+      const assignedAgent = body.agent !== undefined ? String(body.agent || '') : translatorRole?.agent || '';
+      return json(
+        res,
+        200,
+        await translatePrompt(String(body.text ?? ''), body.targetLang ? String(body.targetLang) : 'en', activeSvc.root, {
+          agent: assignedAgent,
+        }),
+      );
+    }
     if (p === '/api/mcp/install') {
       const client = String(body.client ?? '').trim().toLowerCase();
       if (client !== 'antigravity' && client !== 'cursor' && client !== 'claude' && client !== 'claude-desktop') {

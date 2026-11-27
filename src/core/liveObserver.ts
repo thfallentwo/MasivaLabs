@@ -37,10 +37,14 @@ function baseName(p: string): string {
   return idx >= 0 ? norm.slice(idx + 1) : norm;
 }
 
-/** Compress verbose AI responses into a crisp 2-3 line summary for Agora. */
+/** Compress verbose AI responses into a crisp 2-3 line summary without leaking local paths. */
 export function summarizeFinalText(raw: string): string {
-  const withoutCode = raw.replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]+)`/g, '$1');
-  const lines = withoutCode
+  const clean = raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\((?:file:\/\/\/|https?:\/\/)[^)]+\)/g, '$1')
+    .replace(/(?:[A-Za-z]:[\\/][^\s),;]+|\/(?:Users|home)\/[^\s),;]+)/g, (p) => baseName(p))
+    .replace(/`([^`]+)`/g, '$1');
+  const lines = clean
     .split(/\r?\n/)
     .map((l) => l.replace(/^#{1,6}\s+/, '').replace(/^[-*]\s+/, '').replace(/\*\*([^*]+)\*\*/g, '$1').trim())
     .filter((l) => l.length > 0);
