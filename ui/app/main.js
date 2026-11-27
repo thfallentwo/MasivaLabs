@@ -20,7 +20,6 @@ import { buildSearchItems, renderSearchOverlay } from './search.js';
 import {
   EFFORT_LABELS,
   EFFORT_STOPS,
-  addUserProfile,
   assignChatToProjectGroup,
   createProjectGroup,
   deleteProjectGroup,
@@ -29,7 +28,6 @@ import {
   persistUiPrefs,
   saveActiveProfile,
   store,
-  switchUserProfile,
   syncSelectedAgents,
 } from './state.js';
 
@@ -130,38 +128,39 @@ async function refreshFast() {
 }
 
 function playIncognitoWaveAnimation() {
+  const stage = document.getElementById('stage') || document.body;
+  stage.querySelectorAll('.incognito-wave-canvas').forEach((el) => el.remove());
   const cv = document.createElement('canvas');
   cv.className = 'incognito-wave-canvas';
-  document.body.appendChild(cv);
-  const w = (cv.width = window.innerWidth);
-  const h = (cv.height = window.innerHeight);
+  stage.insertBefore(cv, stage.firstChild);
+  const w = (cv.width = stage.clientWidth || window.innerWidth);
+  const h = (cv.height = stage.clientHeight || window.innerHeight);
   const ctx = cv.getContext('2d');
   if (!ctx) {
     cv.remove();
     return;
   }
-  const cols = 38;
-  const rows = 22;
+  const spacing = 14;
+  const cols = Math.max(24, Math.ceil(w / spacing) + 1);
+  const rows = Math.max(16, Math.ceil(h / spacing) + 1);
   const start = performance.now();
-  const dur = 1100;
-  const rgb = document.documentElement.getAttribute('data-theme') === 'light' ? '15, 23, 42' : '220, 232, 255';
+  const dur = 1150;
+  const rgb = document.documentElement.getAttribute('data-theme') === 'light' ? '15, 23, 42' : '226, 234, 248';
 
   function frame(now) {
     const t = Math.min(1, (now - start) / dur);
     ctx.clearRect(0, 0, w, h);
-    const fade = t < 0.25 ? t / 0.25 : 1 - (t - 0.25) / 0.75;
+    const fade = t < 0.2 ? t / 0.2 : 1 - (t - 0.2) / 0.8;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const nx = (c / (cols - 1) - 0.5) * 2;
-        const ny = (r / (rows - 1) - 0.5) * 2;
-        const wave = Math.sin(c * 0.35 - t * 9) * Math.cos(r * 0.4 - t * 6);
-        const depth = 1 + (ny + wave * 0.22) * 0.35;
-        const px = w * 0.5 + (nx * w * 0.56) / Math.max(0.45, depth);
-        const py = h * 0.52 + (ny * h * 0.45 + wave * 28) / Math.max(0.45, depth);
-        const rad = Math.max(0.8, 2.2 / Math.max(0.5, depth));
-        ctx.fillStyle = `rgba(${rgb}, ${(0.55 * fade * Math.min(1, depth)).toFixed(3)})`;
+        const x0 = c * spacing;
+        const y0 = r * spacing;
+        const distWave = Math.sin(c * 0.26 - t * 8.5 + r * 0.14);
+        const py = y0 + distWave * 6;
+        const alpha = (0.14 + (distWave + 1) * 0.16) * fade;
+        ctx.fillStyle = `rgba(${rgb}, ${Math.max(0, alpha).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.arc(x0, py, 1.35, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -583,6 +582,7 @@ function wireEvents() {
 
   document.getElementById('btn-incognito-chat')?.addEventListener('click', async () => {
     try {
+      store.topMode = 'direct';
       playIncognitoWaveAnimation();
       await apiPost('/api/chats/new', { incognito: true });
       store.activeView = null;
@@ -1457,19 +1457,16 @@ function wireEvents() {
         return;
       }
 
-      const switchProf = t.closest('[data-switch-profile]');
-      if (switchProf) {
-        switchUserProfile(switchProf.dataset.switchProfile);
-        renderSidebar();
-        renderViewOverlay(handleCanvasSend);
+      if (t.id === 'btn-upload-profile-photo') {
+        document.getElementById('profile-photo-input')?.click();
         return;
       }
 
-      if (t.id === 'btn-add-profile') {
-        addUserProfile();
+      if (t.id === 'btn-remove-profile-photo') {
+        saveActiveProfile({ photo: '' });
         renderSidebar();
         renderViewOverlay(handleCanvasSend);
-        showToast('Yeni profil eklendi');
+        showToast('Profil fotoğrafı kaldırıldı');
         return;
       }
 
@@ -1481,6 +1478,22 @@ function wireEvents() {
         renderSidebar();
         renderViewOverlay(handleCanvasSend);
         showToast('Profil kaydedildi');
+        return;
+      }
+
+      const helpTabBtn = t.closest('[data-help-tab]');
+      if (helpTabBtn) {
+        store.helpTab = helpTabBtn.dataset.helpTab === 'mcp' ? 'mcp' : 'about';
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      if (t.id === 'btn-send-gmail') {
+        const subject = document.getElementById('contact-subject')?.value?.trim() || 'Masiva Labs Geri Bildirim';
+        const body = document.getElementById('contact-body')?.value?.trim() || '';
+        const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent('thfallentwo@gmail.com')}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        window.open(url, '_blank', 'noopener');
+        showToast('Gmail penceresi açılıyor...');
         return;
       }
 
@@ -1754,6 +1767,100 @@ function wireEvents() {
     } catch (err) {
       showToast(err?.message || 'İşlem başarısız');
     }
+  });
+
+  // Profile photo upload + resize
+  document.addEventListener('change', (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || input.id !== 'profile-photo-input') return;
+    const file = input.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 160;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const cw = Math.max(1, Math.round(img.width * scale));
+        const ch = Math.max(1, Math.round(img.height * scale));
+        const cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = ch;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, cw, ch);
+          saveActiveProfile({ photo: cv.toDataURL('image/jpeg', 0.85) });
+          renderSidebar();
+          renderViewOverlay(handleCanvasSend);
+          showToast('Profil fotoğrafı güncellendi');
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // Text selection quote ("") popover for replying to part of an AI message
+  let lastSelectedQuoteText = '';
+  function updateSelectionQuoteBtn() {
+    const btn = document.getElementById('selection-quote-btn');
+    if (!btn) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) {
+      btn.hidden = true;
+      lastSelectedQuoteText = '';
+      return;
+    }
+    const text = sel.toString().trim();
+    if (!text) {
+      btn.hidden = true;
+      lastSelectedQuoteText = '';
+      return;
+    }
+    const anchorEl = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement;
+    const focusEl = sel.focusNode instanceof Element ? sel.focusNode : sel.focusNode?.parentElement;
+    const inAgentMsg = anchorEl?.closest?.('.msg-agent .msg-text') || focusEl?.closest?.('.msg-agent .msg-text');
+    if (!inAgentMsg) {
+      btn.hidden = true;
+      lastSelectedQuoteText = '';
+      return;
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect.width && !rect.height) {
+      btn.hidden = true;
+      return;
+    }
+    lastSelectedQuoteText = text;
+    btn.style.left = `${Math.max(16, Math.min(window.innerWidth - 48, rect.left + rect.width / 2))}px`;
+    btn.style.top = `${Math.max(12, rect.top - 10)}px`;
+    btn.hidden = false;
+  }
+
+  document.addEventListener('mouseup', () => setTimeout(updateSelectionQuoteBtn, 10));
+  document.addEventListener('keyup', () => setTimeout(updateSelectionQuoteBtn, 10));
+  document.getElementById('stream-wrap')?.addEventListener('scroll', () => {
+    const btn = document.getElementById('selection-quote-btn');
+    if (btn) btn.hidden = true;
+  });
+  document.getElementById('selection-quote-btn')?.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('selection-quote-btn');
+    const promptEl = document.getElementById('prompt-input');
+    const quote = lastSelectedQuoteText.trim();
+    if (promptEl && quote) {
+      const quoted = quote
+        .split(/\r?\n/)
+        .map((l) => `> ${l}`)
+        .join('\n');
+      const prefix = promptEl.value.trim() ? `${promptEl.value.trimEnd()}\n\n` : '';
+      promptEl.value = `${prefix}${quoted}\n\n`;
+      autoResizePrompt(promptEl);
+      promptEl.focus();
+      renderModelAdvisor();
+    }
+    window.getSelection()?.removeAllRanges();
+    lastSelectedQuoteText = '';
+    if (btn) btn.hidden = true;
   });
 }
 

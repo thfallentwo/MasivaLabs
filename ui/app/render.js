@@ -30,12 +30,32 @@ export const SLASH_COMMANDS = [
 let toastTimer = null;
 let canvasSendHandler = null;
 export const expandedMessages = new Set();
+const seenMessageIds = new Set();
+let seenChatId = null;
+
+function isCurrentChatIncognito() {
+  const curChat = (store.state?.chats ?? []).find((c) => c.id === store.state?.activeChatId);
+  return Boolean(curChat?.incognito);
+}
+
+function formatResetShort(ms) {
+  const totalMin = Math.max(0, Math.floor((Number(ms) || 0) / 60_000));
+  if (totalMin <= 0) return '5s 0dk';
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h}s ${m}dk` : `${m}dk`;
+}
 
 function syncTopModeDataset() {
-  const mode = store.topMode === 'task' ? 'task' : 'direct';
+  const isIncog = isCurrentChatIncognito();
+  if (isIncog && store.topMode === 'task') store.topMode = 'direct';
+  const mode = !isIncog && store.topMode === 'task' ? 'task' : 'direct';
   document.documentElement.dataset.topMode = mode;
   const stage = document.getElementById('stage');
-  if (stage) stage.dataset.topMode = mode;
+  if (stage) {
+    stage.dataset.topMode = mode;
+    stage.dataset.incognito = isIncog ? 'true' : 'false';
+  }
 }
 
 function statusTagIcon(tag) {
@@ -163,14 +183,16 @@ export function renderSidebar() {
 
   const usageEl = document.getElementById('sidebar-usage');
   if (usageEl) {
+    const resetMs = Number(store.usage?.resetInMs) || 0;
+    const resetLabel = formatResetShort(resetMs);
     const items = store.usage?.items ?? [];
+    const totalTokens = items.reduce((acc, u) => acc + (Number(u.tokens) || 0), 0);
     const rowsHtml = items.length
       ? items
           .slice(0, 4)
           .map((u) => {
-            const pct = Math.min(100, Math.max(0, Number(u.percent) || 0));
             const ops = u.ops ?? u.turns ?? 0;
-            const est = u.label || `~${formatCompact(u.tokens || 0)} est`;
+            const tokStr = `${formatCompact(u.tokens || 0)} token`;
             return `
               <div class="sidebar-usage-row">
                 <div class="sidebar-usage-top">
@@ -178,22 +200,20 @@ export function renderSidebar() {
                     <img src="${agentIconPath(u.agent)}" alt="" />
                     <span>${escapeHtml(u.display || agentDisplay(u.agent))}</span>
                   </span>
-                  <span class="sidebar-usage-meta">${escapeHtml(est)}${ops ? ` · ${ops} ops` : ''} · <strong>${pct}%</strong></span>
+                  <span class="sidebar-usage-meta"><strong>${escapeHtml(tokStr)}</strong>${ops ? ` · ${ops} ops` : ''}</span>
                 </div>
-                <div class="sidebar-usage-track"><div class="sidebar-usage-fill" style="width:${pct}%"></div></div>
               </div>
             `;
           })
           .join('')
       : `<div class="sidebar-usage-row">
            <div class="sidebar-usage-top">
-             <span class="sidebar-usage-name"><span>Aktif Pencere (5s)</span></span>
-             <span class="sidebar-usage-meta">0 tok · <strong>0%</strong></span>
+             <span class="sidebar-usage-name"><span>Harcanan Token</span></span>
+             <span class="sidebar-usage-meta"><strong>0 token</strong></span>
            </div>
-           <div class="sidebar-usage-track"><div class="sidebar-usage-fill" style="width:0%"></div></div>
          </div>`;
     usageEl.innerHTML = `
-      <div class="sidebar-usage-head"><span>AI LIMITS &amp; USAGE</span><span>est.</span></div>
+      <div class="sidebar-usage-head"><span>HARCANAN TOKEN · ${escapeHtml(formatCompact(totalTokens))}</span><span>${escapeHtml(resetLabel)}</span></div>
       ${rowsHtml}
     `;
   }
@@ -203,7 +223,11 @@ export function renderSidebar() {
     const prof = getActiveProfile();
     const dot = profBtn.querySelector('.profile-avatar-dot');
     const lbl = profBtn.querySelector('.sidebar-label');
-    if (dot) dot.textContent = prof.avatar || prof.name?.charAt(0)?.toUpperCase() || 'M';
+    if (dot) {
+      dot.innerHTML = prof.photo
+        ? `<img class="profile-avatar-img" src="${escapeHtml(prof.photo)}" alt="" />`
+        : escapeHtml(prof.avatar || prof.name?.charAt(0)?.toUpperCase() || 'M');
+    }
     if (lbl) lbl.textContent = prof.name || 'Profil';
   }
 }
@@ -257,14 +281,15 @@ export function renderTopbar() {
   }
 
   const bound = getSessionRollups().connected;
+  const isIncog = isCurrentChatIncognito();
   const hasConversationActivity = isActiveChatLocked() || bound.length > 0;
 
   const modeSwitch = document.getElementById('top-mode-switch');
   if (modeSwitch) {
-    const activeMode = store.topMode === 'task' ? 'task' : 'direct';
-    modeSwitch.hidden = hasConversationActivity;
+    const activeMode = !isIncog && store.topMode === 'task' ? 'task' : 'direct';
+    modeSwitch.hidden = hasConversationActivity || isIncog;
     modeSwitch.dataset.active = activeMode;
-    modeSwitch.classList.toggle('is-locked', hasConversationActivity);
+    modeSwitch.classList.toggle('is-locked', hasConversationActivity || isIncog);
     modeSwitch.querySelectorAll('.mode-switch-btn').forEach((btn) => {
       const btnMode = btn.dataset.topMode;
       const isAct = btnMode === activeMode;
@@ -273,11 +298,16 @@ export function renderTopbar() {
     });
   }
 
+  const promptEl = document.getElementById('prompt-input');
+  if (promptEl) {
+    promptEl.placeholder = isIncog
+      ? 'Geçici sohbet (24 saat sonra silinir)...'
+      : 'Ajanlara görev ver... (/ komutlar, Ctrl+K çevir)';
+  }
+
   const incogBtn = document.getElementById('btn-incognito-chat');
   const incogLbl = document.getElementById('incognito-btn-label');
   if (incogBtn) {
-    const curChat = (store.state?.chats ?? []).find((c) => c.id === store.state?.activeChatId);
-    const isIncog = Boolean(curChat?.incognito);
     incogBtn.classList.toggle('active', isIncog);
     incogBtn.hidden = !isIncog && hasConversationActivity;
     if (incogLbl) incogLbl.textContent = isIncog ? 'Geçici · 24s' : 'Geçici';
@@ -295,6 +325,29 @@ export function renderMessages() {
   const container = document.getElementById('messages');
   if (!stage || !container) return;
 
+  const activeChatId = store.state?.activeChatId ?? null;
+  if (seenChatId !== activeChatId) {
+    seenChatId = activeChatId;
+    seenMessageIds.clear();
+  }
+
+  const isIncog = isCurrentChatIncognito();
+  const streamWrap = document.getElementById('stream-wrap');
+  if (streamWrap) {
+    let banner = document.getElementById('incognito-banner');
+    if (isIncog) {
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'incognito-banner';
+        banner.className = 'incognito-banner';
+        banner.innerHTML = `<span class="incognito-banner-dot"></span><span>Geçici Sohbet · Bu görüşmedeki mesajlar 24 saat sonra otomatik silinir</span>`;
+        streamWrap.insertBefore(banner, streamWrap.firstChild);
+      }
+    } else if (banner) {
+      banner.remove();
+    }
+  }
+
   const events = store.events ?? [];
   const pending = store.state?.pendingCommands ?? [];
   const bound = getSessionRollups().connected;
@@ -310,6 +363,11 @@ export function renderMessages() {
   const minimapNodes = [];
   const html = [];
   for (const ev of events) {
+    const key = ev.id != null ? `ev-${ev.id}` : null;
+    const isNewMsg = key ? !seenMessageIds.has(key) : false;
+    if (key) seenMessageIds.add(key);
+    const enterCls = isNewMsg ? ' msg-enter' : '';
+
     if (ev.type === 'human') {
       const nid = `msg-${ev.id}`;
       minimapNodes.push({ id: nid, label: String(ev.text || 'Sen').slice(0, 50) });
@@ -319,7 +377,7 @@ export function renderMessages() {
       const imgHtml = ev.image
         ? `<div style="margin-bottom:8px"><img src="${escapeHtml(ev.image)}" alt="Ekli görsel" style="max-width:260px;max-height:200px;border-radius:12px;display:block;border:1px solid var(--border)" /></div>`
         : '';
-      html.push(`<div class="msg-human" data-msg-node="${nid}">${targetTag}${imgHtml}${ev.text ? renderMarkdown(ev.text) : ''}</div>`);
+      html.push(`<div class="msg-human${enterCls}" data-msg-node="${nid}">${targetTag}${imgHtml}${ev.text ? renderMarkdown(ev.text) : ''}</div>`);
       continue;
     }
 
@@ -330,7 +388,7 @@ export function renderMessages() {
           : ev.type === 'unlock'
             ? `${agentDisplay(ev.agent)} kilidi açtı: ${ev.file}`
             : ev.text;
-      html.push(`<div class="msg-system">${escapeHtml(label)}</div>`);
+      html.push(`<div class="msg-system${enterCls}">${escapeHtml(label)}</div>`);
       continue;
     }
 
@@ -341,8 +399,8 @@ export function renderMessages() {
       tag = bracket[1];
       bodyText = bracket[2];
     }
-    const targetNote =
-      ev.to_agent && ev.to_agent !== 'human' ? `<span class="msg-tag">→ ${escapeHtml(ev.to_agent)}</span>` : '';
+    const replyTargetName = ev.to_agent && ev.to_agent !== 'human' ? agentDisplay(ev.to_agent) : 'Kullanıcı';
+    const targetNote = `<span class="msg-reply-route" title="Yanıtlanan">→ ${escapeHtml(replyTargetName)}</span>`;
     const imgHtml = ev.image
       ? `<div style="margin-bottom:8px"><img src="${escapeHtml(ev.image)}" alt="Görsel" style="max-width:280px;max-height:220px;border-radius:12px;display:block;border:1px solid var(--border)" /></div>`
       : '';
@@ -375,13 +433,13 @@ export function renderMessages() {
       : '';
 
     html.push(`
-      <article class="msg-agent" data-msg-node="${nid}">
+      <article class="msg-agent${enterCls}" data-msg-node="${nid}">
         <img class="msg-avatar" src="${agentIconPath(ev.agent)}" alt="${escapeHtml(ev.agent)}" />
         <div class="msg-body">
           <div class="msg-head">
             <span class="msg-author">${escapeHtml(agentDisplay(ev.agent))}</span>
-            ${tag ? `<span class="msg-tag">${tagIcon}${escapeHtml(tag)}</span>` : ''}
             ${targetNote}
+            ${tag ? `<span class="msg-tag">${tagIcon}${escapeHtml(tag)}</span>` : ''}
             <span class="msg-time">${fmtTime(ev.ts)}</span>
           </div>
           ${imgHtml}
@@ -658,11 +716,14 @@ export function renderComposerState() {
   const formEl = document.getElementById('composer-form');
   if (formEl) formEl.classList.toggle('is-translating', Boolean(store.translating));
 
+  const isIncog = isCurrentChatIncognito();
+  if (isIncog && store.topMode === 'task') store.topMode = 'direct';
+
   const subSlot = document.getElementById('task-submode-slot');
   const writeBtn = document.getElementById('btn-write-toggle');
   const mcpBtn = document.getElementById('btn-mcp-target');
 
-  if (store.topMode === 'task') {
+  if (!isIncog && store.topMode === 'task') {
     if (subSlot) {
       subSlot.hidden = false;
       subSlot.innerHTML = renderCustomSelect({

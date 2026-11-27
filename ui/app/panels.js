@@ -19,6 +19,13 @@ const ACCENT_SWATCHES = [
   { id: 'violet', label: 'Menekşe', color: '#a78bfa' },
   { id: 'amber', label: 'Kehribar', color: '#fbbf24' },
   { id: 'rose', label: 'Gül', color: '#fb7185' },
+  { id: 'cyan', label: 'Camgöbeği', color: '#22d3ee' },
+  { id: 'indigo', label: 'İndigo', color: '#818cf8' },
+  { id: 'orange', label: 'Turuncu', color: '#fb923c' },
+  { id: 'crimson', label: 'Kızıl', color: '#f87171' },
+  { id: 'mint', label: 'Nane', color: '#2dd4bf' },
+  { id: 'fuchsia', label: 'Fuşya', color: '#e879f9' },
+  { id: 'mono', label: 'Monokrom', color: '#e5e7eb' },
 ];
 
 const LANG_OPTIONS = [
@@ -85,6 +92,7 @@ const LUCIDE_PATHS = {
   branch: '<line x1="6" x2="6" y1="3" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" />',
   sources: '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" /><polyline points="14 2 14 8 20 8" />',
   tasks: '<path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />',
 };
 
 export function lucideIcon(name, cls = '') {
@@ -102,6 +110,7 @@ const SETTINGS_CATEGORIES = [
   { id: 'shortcuts', label: 'Kısayollar', icon: 'keyboard' },
   { id: 'archive', label: 'Arşiv', icon: 'archive' },
   { id: 'help', label: 'Yardım', icon: 'help' },
+  { id: 'contact', label: 'İletişim', icon: 'mail' },
 ];
 
 let cleanupCanvas = null;
@@ -143,21 +152,18 @@ function detectActivityKind(item) {
 function renderUsageBars(usage) {
   const items = usage?.items ?? [];
   if (!items.length) {
-    return '<div class="card-desc">Bu pencerede henüz token kullanımı yok.</div>';
+    return '<div class="card-desc">Bu 5 saatlik pencerede henüz token kullanımı yok.</div>';
   }
   return items
     .map(
       (u) => `
-    <div class="usage-row">
+    <div class="usage-row" style="padding:4px 0">
       <div class="row-between">
         <div style="display:flex;align-items:center;gap:8px;min-width:0">
           <img class="agent-icon" src="${agentIconPath(u.agent)}" alt="" />
           <span style="font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(u.display || agentDisplay(u.agent))}</span>
         </div>
-        <span style="font-size:11.5px;color:var(--text-muted);flex-shrink:0">${escapeHtml(u.label || formatCompact(u.tokens))} · %${u.percent ?? 0}</span>
-      </div>
-      <div class="usage-track">
-        <div class="usage-fill" style="width:${Math.min(100, Math.max(0, Number(u.percent) || 0))}%"></div>
+        <span style="font-size:12px;font-weight:600;color:var(--text-muted);flex-shrink:0">${escapeHtml(formatCompact(u.tokens || 0))} token${u.ops ? ` · ${u.ops} ops` : ''}</span>
       </div>
     </div>
   `,
@@ -801,31 +807,35 @@ function buildSettingsRows() {
   const pplxKey = (store.apiKeys ?? []).find((k) => k.provider === 'perplexity');
   const archivedChats = (store.state?.chats ?? []).filter((c) => c.archived);
   const activeProf = getActiveProfile();
-  const profList = Array.isArray(store.userProfiles) && store.userProfiles.length ? store.userProfiles : [activeProf];
 
   return [
     // Account / Profile
     {
       cat: 'account',
       catLabel: 'Hesap & Profil',
-      title: 'Profiller & İsim Ayarları',
-      keywords: 'profil isim ekle düzenle rol avatar hesap kullanıcı',
+      title: 'Profil & Fotoğraf Ayarları',
+      keywords: 'profil isim fotoğraf foto yükle düzenle rol avatar hesap kullanıcı',
       html: `
         <div class="card">
           <div class="card-title">
-            <span>Aktif Profil</span>
-            <button type="button" class="sub-chip" id="btn-add-profile">+ Profil Ekle</button>
+            <span>Profilin</span>
           </div>
-          <div class="chip-grid" style="margin-bottom:10px">
-            ${profList
-              .map(
-                (p) => `
-              <button type="button" class="sub-chip${p.id === activeProf.id ? ' active' : ''}" data-switch-profile="${escapeHtml(p.id)}">
-                <strong>${escapeHtml(p.avatar || 'M')}</strong> · ${escapeHtml(p.name)}
-              </button>
-            `,
-              )
-              .join('')}
+          <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;flex-wrap:wrap">
+            <div class="profile-photo-preview" id="profile-photo-preview">
+              ${
+                activeProf.photo
+                  ? `<img src="${escapeHtml(activeProf.photo)}" alt="Profil Fotoğrafı" />`
+                  : `<span>${escapeHtml(activeProf.avatar || activeProf.name?.charAt(0)?.toUpperCase() || 'M')}</span>`
+              }
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn" id="btn-upload-profile-photo">Fotoğraf Yükle</button>
+                ${activeProf.photo ? `<button type="button" class="btn" id="btn-remove-profile-photo">Kaldır</button>` : ''}
+              </div>
+              <span class="muted-sub">Kare veya dikey görsel önerilir (otomatik küçültülür).</span>
+              <input type="file" id="profile-photo-input" accept="image/*" hidden />
+            </div>
           </div>
           <div class="profile-form-grid">
             <div>
@@ -837,7 +847,7 @@ function buildSettingsRows() {
               <input id="profile-role-input" class="field" placeholder="Örn: Lead Developer" value="${escapeHtml(activeProf.role || '')}" />
             </div>
             <div>
-              <div class="muted-sub" style="margin-bottom:4px">Simge (Harf / Emoji)</div>
+              <div class="muted-sub" style="margin-bottom:4px">Harf Simgesi</div>
               <input id="profile-avatar-input" class="field" maxlength="2" placeholder="M" value="${escapeHtml(activeProf.avatar || 'M')}" />
             </div>
           </div>
@@ -1087,16 +1097,101 @@ function buildSettingsRows() {
     {
       cat: 'help',
       catLabel: 'Yardım',
-      title: 'Masiva Labs Rehberi & Komutlar',
-      keywords: 'yardım help rehber slash komut mcp memory çeviri ctrl+k',
+      title: 'Masiva Labs Rehberi & AI Kurulumları',
+      keywords: 'yardım help rehber slash komut mcp memory çeviri ctrl+k kurulum antigravity claude cursor codex gemini windsurf',
+      html: (() => {
+        const hTab = store.helpTab === 'mcp' ? 'mcp' : 'about';
+        const distCli = `${(store.root || '').replace(/[\\/]+$/, '')}\\dist\\index.js`.replace(/^\\/, '');
+        const jsonSnippet = (name) =>
+          JSON.stringify(
+            {
+              mcpServers: {
+                'masiva-labs': {
+                  command: 'node',
+                  args: [distCli || 'dist/index.js'],
+                },
+              },
+            },
+            null,
+            2,
+          );
+        return `
+          <div class="cust-tabs" style="margin-bottom:12px">
+            <button type="button" class="cust-tab${hTab === 'about' ? ' active' : ''}" data-help-tab="about">1. Bu Repo Ne Hakkında?</button>
+            <button type="button" class="cust-tab${hTab === 'mcp' ? ' active' : ''}" data-help-tab="mcp">2. AI'lar Nasıl Kurulur?</button>
+          </div>
+          ${
+            hTab === 'about'
+              ? `
+            <div class="card">
+              <div class="card-title"><span>Masiva Labs (Çoklu Ajan Orkestrasyonu)</span></div>
+              <div class="card-desc">
+                Masiva Labs, farklı yapay zeka modellerini (Antigravity, Claude Desktop, Claude Code, Codex, Cursor, Gemini, DeepSeek, Ollama vb.) tek bir çalışma odasında toplayan açık kaynaklı bir MCP hub'ıdır.<br/><br/>
+                <strong>• Direct & Task Modları:</strong> Direct modunda tek veya seçili ajanlarla doğrudan sohbet edersin; Task modunda Kodla → İncele, İstişare veya Sıralı Devir ile otomatik diff denetimi çalıştırırsın.<br/>
+                <strong>• Canlı Bağlantı (Connect to Conversation):</strong> Sağ paneldeki çalışan bir ajanın düşünme ve düzenleme adımlarını tek tıkla sohbete katlanabilir süreç kartı olarak bağlarsın.<br/>
+                <strong>• Ortak Hafıza (.synergy/context.md):</strong> Ajanlar <code>save_project_memory</code> ve <code>get_project_memory</code> araçlarıyla proje kararlarını diskte paylaşır.<br/>
+                <strong>• Görevler, Yetenekler & Kısayollar:</strong> Customization altından Çevirmen/Araştırmacı görevleri atayabilir, <code>Ctrl+K</code> ile terimleri koruyarak çeviri yapabilir, <code>/</code> ile komut şablonları çağırabilirsin.<br/>
+                <strong>• Geçici Sohbet & Arşiv:</strong> Normal sohbetler silinmez, arşive alınır; Geçici sohbetler 24 saat sonra otomatik silinir.
+              </div>
+            </div>
+          `
+              : `
+            <div class="settings-row-stack">
+              <div class="card">
+                <div class="card-title"><span>Antigravity / Cursor / Windsurf</span><span class="agent-badge">MCP JSON</span></div>
+                <div class="card-desc" style="margin-bottom:8px">IDE'nin MCP ayarlarına (ör. <code>.cursor/mcp.json</code> veya Antigravity MCP config) şu bloğu ekle:</div>
+                <pre class="mono-box">${escapeHtml(jsonSnippet('ide'))}</pre>
+                <button type="button" class="btn" style="margin-top:8px" data-copy-encoded="${encodeURIComponent(jsonSnippet('ide'))}">JSON Kopyala</button>
+              </div>
+              <div class="card">
+                <div class="card-title"><span>Claude Desktop</span><span class="agent-badge">claude_desktop_config.json</span></div>
+                <div class="card-desc" style="margin-bottom:8px">Windows'ta <code>%APPDATA%\\Claude\\claude_desktop_config.json</code> dosyasına ekle ve Claude Desktop'ı yeniden başlat:</div>
+                <pre class="mono-box">${escapeHtml(jsonSnippet('claude'))}</pre>
+                <button type="button" class="btn" style="margin-top:8px" data-copy-encoded="${encodeURIComponent(jsonSnippet('claude'))}">Config Kopyala</button>
+              </div>
+              <div class="card">
+                <div class="card-title"><span>Claude Code · Codex CLI · Gemini CLI</span><span class="agent-badge">Terminal</span></div>
+                <div class="card-desc" style="margin-bottom:8px">Tek komutla otomatik MCP kaydı veya manuel komutlar:</div>
+                <pre class="mono-box">claude mcp add masiva-labs -- node "${escapeHtml(distCli || 'dist/index.js')}"
+codex mcp add masiva-labs -- node "${escapeHtml(distCli || 'dist/index.js')}"
+gemini mcp add masiva-labs node "${escapeHtml(distCli || 'dist/index.js')}"</pre>
+                <div class="card-desc" style="margin-top:8px">API tabanlı modeller (DeepSeek, Perplexity, Grok, Kimi vb.) için ise <strong>Agents</strong> sekmesinden API anahtarını girmen yeterlidir.</div>
+              </div>
+            </div>
+          `
+          }
+        `;
+      })(),
+    },
+
+    // Contact
+    {
+      cat: 'contact',
+      catLabel: 'İletişim',
+      title: 'Geliştiriciye Ulaş (Gmail)',
+      keywords: 'iletişim contact mail gmail destek feedback thfallentwo@gmail.com',
       html: `
         <div class="card">
-          <div class="card-title"><span>Hızlı Başlangıç & Özellikler</span></div>
-          <div class="card-desc">
-            <strong>/ Komutları:</strong> Mesaj kutusuna <code>/</code> yazarak <code>/goal</code>, <code>/plan</code>, <code>/explain</code>, <code>/consultation</code>, <code>/review</code>, <code>/think</code> ve <code>/research</code> şablonlarını çağırabilirsin.<br/><br/>
-            <strong>Ctrl+K Çeviri:</strong> Mesaj kutusundaki metni kodlara ve teknik terimlere dokunmadan seçili dile anında çevirir. Customization → Görevler altından çevirmen ajanı seçebilirsin.<br/><br/>
-            <strong>Ortak Hafıza (Memory):</strong> Ajanlar yerel <code>.synergy/context.md</code> hafızasına karar kaydeder ve görev devrinde buradan okur.<br/><br/>
-            <strong>Proje Grupları & Kaynaklar:</strong> Sol menüden grup oluşturup sohbetleri sürükle-bırakla içine taşıyabilir, sağ paneldeki Kaynaklar sekmesinden kalıcı dosya ekleyebilirsin.
+          <div class="card-title">
+            <span>İletişim & Geri Bildirim</span>
+            <span class="agent-badge">thfallentwo@gmail.com</span>
+          </div>
+          <div class="card-desc" style="margin-bottom:12px">
+            Hata bildirimi, özellik isteği veya iş birliği için doğrudan <strong>thfallentwo@gmail.com</strong> adresine Gmail üzerinden mesaj gönderebilirsin.
+          </div>
+          <div class="settings-row-stack">
+            <div>
+              <div class="muted-sub" style="margin-bottom:4px">Konu</div>
+              <input id="contact-subject" class="field" placeholder="Örn: Masiva Labs geri bildirim / hata raporu" />
+            </div>
+            <div>
+              <div class="muted-sub" style="margin-bottom:4px">Mesajın</div>
+              <textarea id="contact-body" class="field" rows="4" placeholder="Mesajını buraya yaz..."></textarea>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-primary" id="btn-send-gmail">Gmail ile Gönder</button>
+              <button type="button" class="btn" data-copy-text="thfallentwo@gmail.com">Adresi Kopyala</button>
+            </div>
           </div>
         </div>
       `,

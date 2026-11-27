@@ -56,10 +56,15 @@
         </button>
         <button type="button" class="sidebar-nav-btn" data-view="customization" title="Customization">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3a9 9 0 1 0 9 9c0-1.1-.9-2-2-2h-1.8a1.5 1.5 0 0 1-1.4-2.1L16.5 6A4.5 4.5 0 0 0 12 3Z" />
-            <circle cx="7.5" cy="11.5" r="1" fill="currentColor" />
-            <circle cx="10" cy="7.5" r="1" fill="currentColor" />
-            <circle cx="14.5" cy="7.5" r="1" fill="currentColor" />
+            <line x1="21" x2="14" y1="4" y2="4" />
+            <line x1="10" x2="3" y1="4" y2="4" />
+            <line x1="21" x2="12" y1="12" y2="12" />
+            <line x1="8" x2="3" y1="12" y2="12" />
+            <line x1="21" x2="16" y1="20" y2="20" />
+            <line x1="12" x2="3" y1="20" y2="20" />
+            <line x1="14" x2="14" y1="2" y2="6" />
+            <line x1="8" x2="8" y1="10" y2="14" />
+            <line x1="16" x2="16" y1="18" y2="22" />
           </svg>
           <span class="sidebar-label">Customization</span>
         </button>
@@ -245,6 +250,7 @@
       </div>
     </div>
 
+    <button type="button" id="selection-quote-btn" class="selection-quote-btn" hidden title="Seçili metni yanıtla">“”</button>
     <div id="toast" class="toast" hidden></div>
   </div>
 

@@ -691,6 +691,8 @@
    3. Hero & Message Stream
    ========================================================= */
 .stream-wrap {
+  position: relative;
+  z-index: 2;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -783,21 +785,43 @@
 
 .msg-human {
   align-self: flex-end;
-  max-width: min(82%, 580px);
-  padding: 11px 16px;
-  border-radius: 20px 20px 6px 20px;
+  max-width: min(64%, 440px);
+  padding: 7px 13px;
+  border-radius: 16px 16px 5px 16px;
   background: var(--human-bubble);
   border: 1px solid var(--border);
   color: var(--text);
-  font-size: 14px;
-  animation: fadeUp 0.26s var(--ease);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.msg-human p {
+  margin: 0;
+}
+
+.msg-human p + p {
+  margin-top: 6px;
 }
 
 .msg-agent {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  animation: fadeUp 0.3s var(--ease);
+}
+
+@keyframes msgEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.msg-enter {
+  animation: msgEnter 0.28s var(--ease) both;
 }
 
 .msg-avatar {
@@ -953,6 +977,7 @@
    ========================================================= */
 .composer-dock {
   position: relative;
+  z-index: 6;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -3629,14 +3654,46 @@ html[data-theme="light"] .ambient-dots {
   border-radius: 5px;
 }
 
-/* ---------- 3D Wave Incognito Transition Canvas ---------- */
+/* ---------- Flat Dense Wave Incognito Canvas & Incognito Mode Styling ---------- */
 .incognito-wave-canvas {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  z-index: 90;
+  z-index: 1;
+}
+
+#stage[data-incognito="true"] .composer-pill {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  background: color-mix(in srgb, var(--surface) 92%, var(--accent-bg));
+}
+
+#stage[data-incognito="true"] .ambient-aurora {
+  opacity: 0.35;
+}
+
+.incognito-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px auto 12px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--surface-chip);
+  border: 1px dashed color-mix(in srgb, var(--accent) 38%, var(--border));
+  font-size: 11.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.incognito-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
 }
 
 /* ---------- Project Group Icon & Color Swatches + Drag Over ---------- */
@@ -3789,4 +3846,67 @@ html[data-theme="light"] .ambient-dots {
   font-size: 16px;
   outline: none;
   z-index: 10;
+}
+
+/* ---------- Agent Reply Route Badge, Quote Button & Profile Photo ---------- */
+.msg-reply-route {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-dim);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-chip);
+  border: 1px solid var(--border);
+}
+
+.selection-quote-btn {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 80;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  transition: transform 0.14s var(--ease), border-color 0.14s var(--ease);
+}
+
+.selection-quote-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translate(-50%, -105%) scale(1.05);
+}
+
+.profile-photo-preview {
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 20px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.profile-photo-preview img,
+.profile-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 999px;
+}
+
+.profile-avatar-dot {
+  overflow: hidden;
 }
