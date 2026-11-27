@@ -133,8 +133,13 @@ export const store = {
   root: '',
   plusPopoverOpen: false,
   modelPopoverOpen: false,
+  mcpTargetPopoverOpen: false,
   expandedModelAgent: null,
   mcpClientTab: 'antigravity',
+  userProfiles: readJsonStorage('masiva-profiles', [
+    { id: 'default', name: 'Masiva Kullanıcısı', role: 'Lead Developer', avatar: 'M' },
+  ]),
+  activeProfileId: readStringStorage('masiva-active-profile', 'default'),
   busy: false,
 };
 
@@ -218,7 +223,50 @@ export function persistUiPrefs() {
     localStorage.setItem('masiva-concise', store.conciseMode ? '1' : '0');
     localStorage.setItem('masiva-task-anim', store.taskAnim ? '1' : '0');
     localStorage.setItem('masiva-chat-modes', JSON.stringify(store.chatModes || {}));
+    localStorage.setItem('masiva-profiles', JSON.stringify(store.userProfiles || []));
+    localStorage.setItem('masiva-active-profile', String(store.activeProfileId || 'default'));
   } catch {
     /* ignore storage quota/security errors */
+  }
+}
+
+export function getActiveProfile() {
+  const list = Array.isArray(store.userProfiles) && store.userProfiles.length
+    ? store.userProfiles
+    : [{ id: 'default', name: 'Masiva Kullanıcısı', role: 'Lead Developer', avatar: 'M' }];
+  return list.find((p) => p.id === store.activeProfileId) || list[0];
+}
+
+export function saveActiveProfile({ name, role, avatar }) {
+  const cur = getActiveProfile();
+  const cleanName = String(name || '').trim() || cur.name || 'Masiva Kullanıcısı';
+  const cleanRole = String(role || '').trim() || 'Developer';
+  const cleanAvatar = String(avatar || '').trim().slice(0, 2) || cleanName.charAt(0).toUpperCase() || 'M';
+  if (!Array.isArray(store.userProfiles) || !store.userProfiles.length) {
+    store.userProfiles = [{ id: cur.id, name: cleanName, role: cleanRole, avatar: cleanAvatar }];
+  } else {
+    store.userProfiles = store.userProfiles.map((p) =>
+      p.id === cur.id ? { ...p, name: cleanName, role: cleanRole, avatar: cleanAvatar } : p,
+    );
+  }
+  store.activeProfileId = cur.id;
+  persistUiPrefs();
+}
+
+export function addUserProfile() {
+  const idx = (store.userProfiles?.length || 1) + 1;
+  const id = `prof-${Date.now().toString(36)}`;
+  const next = { id, name: `Profil ${idx}`, role: 'Geliştirici', avatar: `P${idx}`.slice(0, 2) };
+  store.userProfiles = [...(store.userProfiles || [getActiveProfile()]), next];
+  store.activeProfileId = id;
+  persistUiPrefs();
+  return next;
+}
+
+export function switchUserProfile(id) {
+  if (!Array.isArray(store.userProfiles)) return;
+  if (store.userProfiles.some((p) => p.id === id)) {
+    store.activeProfileId = id;
+    persistUiPrefs();
   }
 }

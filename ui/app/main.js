@@ -17,11 +17,13 @@ import { buildSearchItems, renderSearchOverlay } from './search.js';
 import {
   EFFORT_LABELS,
   EFFORT_STOPS,
+  addUserProfile,
   getChatMode,
   lockChatMode,
-  mcpIdeAgents,
   persistUiPrefs,
+  saveActiveProfile,
   store,
+  switchUserProfile,
   syncSelectedAgents,
 } from './state.js';
 
@@ -157,11 +159,13 @@ async function copyText(text, label = 'Panoya kopyalandı') {
   }
 }
 
-function cycleMcpTarget() {
-  const candidates = ['', ...mcpIdeAgents().map((a) => a.agent)];
-  const idx = candidates.indexOf(store.mcpTarget);
-  store.mcpTarget = candidates[(idx + 1) % candidates.length] || '';
-  renderComposerState();
+function toggleMcpTargetPopover() {
+  store.mcpTargetPopoverOpen = !store.mcpTargetPopoverOpen;
+  if (store.mcpTargetPopoverOpen) {
+    store.plusPopoverOpen = false;
+    store.modelPopoverOpen = false;
+  }
+  renderPopovers();
 }
 
 function readFileAsDataUrl(file) {
@@ -461,14 +465,20 @@ function wireEvents() {
   document.getElementById('btn-composer-plus')?.addEventListener('click', (e) => {
     e.stopPropagation();
     store.plusPopoverOpen = !store.plusPopoverOpen;
-    if (store.plusPopoverOpen) store.modelPopoverOpen = false;
+    if (store.plusPopoverOpen) {
+      store.modelPopoverOpen = false;
+      store.mcpTargetPopoverOpen = false;
+    }
     renderPopovers();
   });
 
   document.getElementById('btn-model-trigger')?.addEventListener('click', (e) => {
     e.stopPropagation();
     store.modelPopoverOpen = !store.modelPopoverOpen;
-    if (store.modelPopoverOpen) store.plusPopoverOpen = false;
+    if (store.modelPopoverOpen) {
+      store.plusPopoverOpen = false;
+      store.mcpTargetPopoverOpen = false;
+    }
     renderPopovers();
   });
 
@@ -477,7 +487,10 @@ function wireEvents() {
     renderComposerState();
   });
 
-  document.getElementById('btn-mcp-target')?.addEventListener('click', cycleMcpTarget);
+  document.getElementById('btn-mcp-target')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleMcpTargetPopover();
+  });
 
   document.getElementById('btn-view-close')?.addEventListener('click', () => {
     store.activeView = null;
@@ -717,6 +730,10 @@ function wireEvents() {
         store.modelPopoverOpen = false;
         changed = true;
       }
+      if (store.mcpTargetPopoverOpen) {
+        store.mcpTargetPopoverOpen = false;
+        changed = true;
+      }
       if (store.activeView) {
         store.activeView = null;
         changed = true;
@@ -736,6 +753,10 @@ function wireEvents() {
       }
       if (store.plusPopoverOpen && !t.closest('#plus-popover') && !t.closest('#btn-composer-plus')) {
         store.plusPopoverOpen = false;
+        renderPopovers();
+      }
+      if (store.mcpTargetPopoverOpen && !t.closest('#mcp-target-popover') && !t.closest('#btn-mcp-target')) {
+        store.mcpTargetPopoverOpen = false;
         renderPopovers();
       }
 
@@ -855,11 +876,15 @@ function wireEvents() {
         if (nextView === 'customization') {
           store.activeView = 'settings';
           store.settingsTab = 'appearance';
+        } else if (nextView === 'profile') {
+          store.activeView = 'settings';
+          store.settingsTab = 'account';
         } else {
           store.activeView = store.activeView === nextView ? null : nextView;
         }
         store.plusPopoverOpen = false;
         store.modelPopoverOpen = false;
+        store.mcpTargetPopoverOpen = false;
         renderAll();
         if (store.activeView === 'agents') {
           refreshMetadata();
@@ -1010,6 +1035,42 @@ function wireEvents() {
       if (mcpTab) {
         store.mcpClientTab = mcpTab.dataset.mcpTab;
         renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      const mcpSelBtn = t.closest('[data-select-mcp-target]');
+      if (mcpSelBtn) {
+        store.mcpTarget = mcpSelBtn.dataset.selectMcpTarget || '';
+        store.mcpTargetPopoverOpen = false;
+        renderComposerState();
+        renderPopovers();
+        return;
+      }
+
+      const switchProf = t.closest('[data-switch-profile]');
+      if (switchProf) {
+        switchUserProfile(switchProf.dataset.switchProfile);
+        renderSidebar();
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      if (t.id === 'btn-add-profile') {
+        addUserProfile();
+        renderSidebar();
+        renderViewOverlay(handleCanvasSend);
+        showToast('Yeni profil eklendi');
+        return;
+      }
+
+      if (t.id === 'btn-save-profile') {
+        const name = document.getElementById('profile-name-input')?.value ?? '';
+        const role = document.getElementById('profile-role-input')?.value ?? '';
+        const avatar = document.getElementById('profile-avatar-input')?.value ?? '';
+        saveActiveProfile({ name, role, avatar });
+        renderSidebar();
+        renderViewOverlay(handleCanvasSend);
+        showToast('Profil kaydedildi');
         return;
       }
 
@@ -1341,6 +1402,7 @@ function init() {
       if (usage) {
         store.usage = usage;
         if (usage.profileStats) store.profileStats = usage.profileStats;
+        renderSidebar();
         if (store.rightPanelOpen) renderRightPanel();
         if (store.activeView === 'settings' || store.activeView === 'profile') {
           renderViewOverlay(handleCanvasSend);

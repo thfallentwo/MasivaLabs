@@ -6,6 +6,7 @@ import {
   THEMES,
   agentDisplay,
   agentIconPath,
+  getActiveProfile,
   mcpIdeAgents,
   runnableAgents,
   store,
@@ -91,7 +92,7 @@ const SETTINGS_CATEGORIES = [
 
 let cleanupCanvas = null;
 
-function formatCompact(n) {
+export function formatCompact(n) {
   const num = Number(n) || 0;
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
   if (num >= 1_000) return `${(num / 1_000).toFixed(1)}k`;
@@ -169,6 +170,14 @@ function activeChatSessionIds() {
   }
 }
 
+function cleanSessionTitle(raw) {
+  return String(raw || '')
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*/i, '')
+    .replace(/<\/?USER_REQUEST>/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** One rollup per IDE session (deduped by sessionId), split by whether it is bound to the active chat. */
 export function getSessionRollups() {
   const bound = activeChatSessionIds();
@@ -185,28 +194,53 @@ export function getSessionRollups() {
       r = {
         sessionId: id,
         agent: t.agent || meta?.agent || 'agent',
-        title: t.sessionTitle || meta?.title || '',
+        title: cleanSessionTitle(t.sessionTitle || meta?.title || ''),
         added: 0,
         removed: 0,
         working: false,
         lastLabel: '',
         lastFile: '',
         finalText: '',
+        steps: [],
+        startedAt: 0,
+        finishedAt: 0,
         updatedAt: 0,
+        durationMs: 0,
         turns: 0,
       };
       byId.set(id, r);
     }
     r.turns += 1;
+    if (t.startedAt) {
+      r.startedAt = r.startedAt ? Math.min(r.startedAt, t.startedAt) : t.startedAt;
+    }
+    if (t.finishedAt) {
+      r.finishedAt = Math.max(r.finishedAt, t.finishedAt);
+    }
     for (const s of t.steps ?? []) {
       r.added += s.added ?? 0;
       r.removed += s.removed ?? 0;
       if (s.label) r.lastLabel = s.label;
       if (s.file) r.lastFile = s.file;
+      r.steps.push({
+        kind: s.kind || 'step',
+        label: s.label || '',
+        file: s.file || '',
+        added: s.added ?? 0,
+        removed: s.removed ?? 0,
+        ts: s.ts || 0,
+      });
     }
     if (t.status === 'working') r.working = true;
-    if (t.finalText) r.finalText = t.finalText;
+    if (t.finalText) r.finalText = cleanSessionTitle(t.finalText) || t.finalText;
     r.updatedAt = Math.max(r.updatedAt, t.finishedAt || t.startedAt || 0);
+  }
+
+  for (const r of byId.values()) {
+    if (r.startedAt) {
+      const endTs = r.working ? Date.now() : r.finishedAt || r.updatedAt || r.startedAt;
+      r.durationMs = Math.max(0, endTs - r.startedAt);
+    }
   }
 
   for (const meta of store.liveSessions ?? []) {
@@ -214,14 +248,18 @@ export function getSessionRollups() {
       byId.set(meta.sessionId, {
         sessionId: meta.sessionId,
         agent: meta.agent,
-        title: meta.title || '',
+        title: cleanSessionTitle(meta.title || ''),
         added: 0,
         removed: 0,
         working: Boolean(meta.active),
         lastLabel: '',
         lastFile: '',
         finalText: '',
+        steps: [],
+        startedAt: 0,
+        finishedAt: 0,
         updatedAt: meta.updatedAt || 0,
+        durationMs: 0,
         turns: meta.turnCount || 0,
       });
     }
@@ -236,22 +274,31 @@ export function getSessionRollups() {
 }
 
 function renderSessionCard(r, isBound) {
-  const act = r.working ? { kind: 'working', label: 'Working' } : { kind: 'idle', label: 'Idle' };
-  const sum = r.finalText || r.lastLabel || (r.working ? 'İşlem sürüyor…' : 'Hazır');
+  const added = Number(r.added || 0);
+  const removed = Number(r.removed || 0);
+  const net = added - removed;
+  const netCls = net > 0 || (added > 0 && removed === 0) ? 'is-net-pos' : net < 0 || removed > added ? 'is-net-neg' : '';
+  const netLabel = net >= 0 ? `NET +${net}` : `NET ${net}`;
+  const subState = r.working ? 'working...' : 'idle';
+  const sum = r.lastLabel || r.title || r.finalText || (r.working ? 'İşlem sürüyor…' : 'Hazır');
   return `
-    <div class="live-agent-row${r.working ? ' is-working' : ''}">
+    <div class="live-agent-row ${netCls}${r.working ? ' is-working' : ''}">
       <div class="live-agent-head">
         <div style="display:flex;align-items:center;gap:8px;min-width:0">
           <img class="agent-icon" src="${agentIconPath(r.agent)}" alt="" />
-          <span class="live-agent-name">${escapeHtml(r.title || agentDisplay(r.agent))}</span>
+          <div style="min-width:0">
+            <div class="live-agent-name">${escapeHtml(agentDisplay(r.agent))}</div>
+            <div style="font-size:11px;opacity:.82">${subState}</div>
+          </div>
         </div>
-        <span class="live-act-badge is-${act.kind}">${lucideIcon(act.kind)}<span>${act.label}</span></span>
+        <span class="live-net-pill">${escapeHtml(netLabel)}</span>
       </div>
-      <div class="live-agent-meta">
-        ${diffBadge(r.added, r.removed)}
-        ${r.lastFile ? `<span class="live-agent-file mono-text">${escapeHtml(r.lastFile)}</span>` : ''}
+      <div class="live-diff-big">
+        <span>+${added.toLocaleString('en-US')}</span>
+        <span>-${removed.toLocaleString('en-US')}</span>
       </div>
       <div class="live-agent-summary">${escapeHtml(String(sum).slice(0, 140))}</div>
+      ${r.lastFile ? `<div class="live-agent-meta"><span class="live-agent-file mono-text">${escapeHtml(r.lastFile)}</span></div>` : ''}
       <div class="live-agent-actions">
         ${
           isBound
@@ -269,18 +316,29 @@ function renderLiveTab() {
     .filter((a) => a.status !== 'offline' && !sessionAgents.has(a.name))
     .map((a) => {
       const working = a.status === 'working';
-      const act = working ? { kind: 'working', label: 'Working' } : { kind: 'idle', label: 'Idle' };
+      const added = Number(a.added || 0);
+      const removed = Number(a.removed || 0);
+      const net = added - removed;
+      const netCls = net > 0 || (added > 0 && removed === 0) ? 'is-net-pos' : net < 0 || removed > added ? 'is-net-neg' : '';
+      const netLabel = net >= 0 ? `NET +${net}` : `NET ${net}`;
       return `
-    <div class="live-agent-row${working ? ' is-working' : ''}">
+    <div class="live-agent-row ${netCls}${working ? ' is-working' : ''}">
       <div class="live-agent-head">
         <div style="display:flex;align-items:center;gap:8px;min-width:0">
           <img class="agent-icon" src="${agentIconPath(a.name)}" alt="" />
-          <span class="live-agent-name">${escapeHtml(a.display || agentDisplay(a.name))}</span>
+          <div style="min-width:0">
+            <div class="live-agent-name">${escapeHtml(a.display || agentDisplay(a.name))}</div>
+            <div style="font-size:11px;opacity:.82">${working ? 'working...' : 'idle'}</div>
+          </div>
         </div>
-        <span class="live-act-badge is-${act.kind}">${lucideIcon(act.kind)}<span>${act.label}</span></span>
+        <span class="live-net-pill">${escapeHtml(netLabel)}</span>
       </div>
-      <div class="live-agent-meta">${diffBadge(a.added, a.removed)}${a.last_file ? `<span class="live-agent-file mono-text">${escapeHtml(a.last_file)}</span>` : ''}</div>
+      <div class="live-diff-big">
+        <span>+${added.toLocaleString('en-US')}</span>
+        <span>-${removed.toLocaleString('en-US')}</span>
+      </div>
       <div class="live-agent-summary">${escapeHtml(String(a.last_summary || (working ? 'Görev üzerinde çalışıyor' : 'Hazır')).slice(0, 140))}</div>
+      ${a.last_file ? `<div class="live-agent-meta"><span class="live-agent-file mono-text">${escapeHtml(a.last_file)}</span></div>` : ''}
     </div>`;
     });
 
@@ -684,9 +742,53 @@ function buildSettingsRows() {
   ];
   const git = store.gitStatus || {};
   const pplxKey = (store.apiKeys ?? []).find((k) => k.provider === 'perplexity');
+  const activeProf = getActiveProfile();
+  const profList = Array.isArray(store.userProfiles) && store.userProfiles.length ? store.userProfiles : [activeProf];
 
   return [
     // Account / Profile
+    {
+      cat: 'account',
+      catLabel: 'Hesap & Profil',
+      title: 'Profiller & İsim Ayarları',
+      keywords: 'profil isim ekle düzenle rol avatar hesap kullanıcı',
+      html: `
+        <div class="card">
+          <div class="card-title">
+            <span>Aktif Profil</span>
+            <button type="button" class="sub-chip" id="btn-add-profile">+ Profil Ekle</button>
+          </div>
+          <div class="chip-grid" style="margin-bottom:10px">
+            ${profList
+              .map(
+                (p) => `
+              <button type="button" class="sub-chip${p.id === activeProf.id ? ' active' : ''}" data-switch-profile="${escapeHtml(p.id)}">
+                <strong>${escapeHtml(p.avatar || 'M')}</strong> · ${escapeHtml(p.name)}
+              </button>
+            `,
+              )
+              .join('')}
+          </div>
+          <div class="profile-form-grid">
+            <div>
+              <div class="muted-sub" style="margin-bottom:4px">Görünen İsim</div>
+              <input id="profile-name-input" class="field" placeholder="Adın..." value="${escapeHtml(activeProf.name)}" />
+            </div>
+            <div>
+              <div class="muted-sub" style="margin-bottom:4px">Rol / Ünvan</div>
+              <input id="profile-role-input" class="field" placeholder="Örn: Lead Developer" value="${escapeHtml(activeProf.role || '')}" />
+            </div>
+            <div>
+              <div class="muted-sub" style="margin-bottom:4px">Simge (Harf / Emoji)</div>
+              <input id="profile-avatar-input" class="field" maxlength="2" placeholder="M" value="${escapeHtml(activeProf.avatar || 'M')}" />
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px">
+            <button type="button" class="btn btn-primary" id="btn-save-profile">Profili Kaydet</button>
+          </div>
+        </div>
+      `,
+    },
     {
       cat: 'account',
       catLabel: 'Hesap & Profil',

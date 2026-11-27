@@ -1,6 +1,6 @@
 import { renderCustomSelect } from './customSelect.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
-import { diffBadge, getSessionRollups, lucideIcon, renderRightPanel, renderViewOverlay } from './panels.js';
+import { diffBadge, formatCompact, getSessionRollups, lucideIcon, renderRightPanel, renderViewOverlay } from './panels.js';
 import { renderSearchOverlay } from './search.js';
 import {
   EFFORT_LABELS,
@@ -9,6 +9,7 @@ import {
   TASK_SUBMODES,
   agentDisplay,
   agentIconPath,
+  getActiveProfile,
   getChatMode,
   mcpIdeAgents,
   runnableAgents,
@@ -147,6 +148,52 @@ export function renderSidebar() {
           .join('')
       : '<div style="padding:4px 10px;font-size:11.5px;color:var(--text-dim)">Sohbet yok</div>';
   }
+
+  const usageEl = document.getElementById('sidebar-usage');
+  if (usageEl) {
+    const items = store.usage?.items ?? [];
+    const rowsHtml = items.length
+      ? items
+          .slice(0, 4)
+          .map((u) => {
+            const pct = Math.min(100, Math.max(0, Number(u.percent) || 0));
+            const ops = u.ops ?? u.turns ?? 0;
+            const est = u.label || `~${formatCompact(u.tokens || 0)} est`;
+            return `
+              <div class="sidebar-usage-row">
+                <div class="sidebar-usage-top">
+                  <span class="sidebar-usage-name">
+                    <img src="${agentIconPath(u.agent)}" alt="" />
+                    <span>${escapeHtml(u.display || agentDisplay(u.agent))}</span>
+                  </span>
+                  <span class="sidebar-usage-meta">${escapeHtml(est)}${ops ? ` · ${ops} ops` : ''} · <strong>${pct}%</strong></span>
+                </div>
+                <div class="sidebar-usage-track"><div class="sidebar-usage-fill" style="width:${pct}%"></div></div>
+              </div>
+            `;
+          })
+          .join('')
+      : `<div class="sidebar-usage-row">
+           <div class="sidebar-usage-top">
+             <span class="sidebar-usage-name"><span>Aktif Pencere (5s)</span></span>
+             <span class="sidebar-usage-meta">0 tok · <strong>0%</strong></span>
+           </div>
+           <div class="sidebar-usage-track"><div class="sidebar-usage-fill" style="width:0%"></div></div>
+         </div>`;
+    usageEl.innerHTML = `
+      <div class="sidebar-usage-head"><span>AI LIMITS &amp; USAGE</span><span>est.</span></div>
+      ${rowsHtml}
+    `;
+  }
+
+  const profBtn = document.getElementById('btn-profile-open');
+  if (profBtn) {
+    const prof = getActiveProfile();
+    const dot = profBtn.querySelector('.profile-avatar-dot');
+    const lbl = profBtn.querySelector('.sidebar-label');
+    if (dot) dot.textContent = prof.avatar || prof.name?.charAt(0)?.toUpperCase() || 'M';
+    if (lbl) lbl.textContent = prof.name || 'Profil';
+  }
 }
 
 export function renderTopbar() {
@@ -169,9 +216,8 @@ export function renderTopbar() {
       .map((a) => {
         const room = roomAgents.get(a.agent);
         const online = room?.status === 'working' || room?.status === 'idle' || liveIds.has(a.agent);
-        if (!online && a.agent !== 'antigravity' && a.agent !== 'cursor') return '';
-        const dotCls = online ? 'dot-live' : 'dot-idle';
-        const statusLabel = online ? 'Bağlı' : 'MCP';
+        if (!online) return '';
+        const statusLabel = 'Bağlı';
         return `<button type="button" class="pill-chip" data-view="agents" title="${escapeHtml(a.reason || '')}">
           <img class="chip-logo" src="${agentIconPath(a.agent)}" alt="" />
           <span>${escapeHtml(a.display)}</span>
@@ -289,21 +335,76 @@ export function renderMessages() {
     `);
   }
 
+  function formatProcessDur(ms) {
+    const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000));
+    if (sec < 60) return `${sec}s`;
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return s ? `${m}m ${s}s` : `${m}m`;
+  }
+
+  function stepKindIcon(kind) {
+    if (kind === 'read') return lucideIcon('reading');
+    if (kind === 'edit') return lucideIcon('editing');
+    if (kind === 'run') return lucideIcon('running');
+    if (kind === 'focus') return lucideIcon('thinking');
+    if (kind === 'search') return lucideIcon('search');
+    return lucideIcon('working');
+  }
+
   for (const r of bound) {
-    const state = r.working ? 'Working' : 'Tamamlandı';
-    const sum = r.finalText || r.lastLabel || (r.working ? 'İşlem sürüyor…' : 'Hazır');
-    html.push(`
-      <article class="msg-agent msg-live-session">
-        <img class="msg-avatar" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
-        <div class="msg-body">
-          <div class="msg-head">
-            <span class="msg-author">${escapeHtml(r.title || agentDisplay(r.agent))}</span>
-            <span class="msg-tag">${lucideIcon(r.working ? 'working' : 'check')} ${state}</span>
-            ${diffBadge(r.added, r.removed)}
+    const steps = Array.isArray(r.steps) ? r.steps : [];
+    const lastStep = steps.at(-1);
+    const stateLabel = r.working
+      ? lastStep?.label || 'Working…'
+      : r.durationMs
+        ? `Thought for ${formatProcessDur(r.durationMs)}`
+        : 'Tamamlandı';
+    const stepsHtml = steps.length
+      ? steps
+          .slice(-40)
+          .map(
+            (s) => `
+          <div class="thinking-step-row">
+            ${stepKindIcon(s.kind)}
+            <span class="thinking-step-label">${escapeHtml(s.label || s.kind)}</span>
+            ${s.file ? `<span class="thinking-step-file">${escapeHtml(s.file)}</span>` : ''}
+            ${diffBadge(s.added, s.removed)}
           </div>
-          <div class="msg-text">${renderMarkdown(String(sum).slice(0, 600))}</div>
-        </div>
-      </article>
+        `,
+          )
+          .join('')
+      : `<div class="thinking-step-row">${lucideIcon(r.working ? 'working' : 'check')}<span class="thinking-step-label">${r.working ? 'Canlı adımlar bekleniyor…' : 'Oturum adımı kaydı tamamlandı.'}</span></div>`;
+
+    html.push(`
+      <div class="live-process-wrap">
+        <details class="thinking-process"${r.working ? ' open' : ''}>
+          <summary class="thinking-summary">
+            <img class="thinking-logo" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
+            <span class="thinking-agent">${escapeHtml(agentDisplay(r.agent))}</span>
+            <span class="thinking-state${r.working ? ' is-working' : ''}">${r.working ? lucideIcon('working') : ''} ${escapeHtml(stateLabel)}</span>
+            <span class="thinking-count">· ${steps.length} steps ▸</span>
+            ${diffBadge(r.added, r.removed)}
+            <button type="button" class="thinking-detach" data-disconnect-session="${escapeHtml(r.sessionId)}" title="Sohbetten Ayır">×</button>
+          </summary>
+          <div class="thinking-steps">${stepsHtml}</div>
+        </details>
+        ${
+          r.finalText && !r.working
+            ? `<article class="msg-agent msg-live-session">
+                 <img class="msg-avatar" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
+                 <div class="msg-body">
+                   <div class="msg-head">
+                     <span class="msg-author">${escapeHtml(agentDisplay(r.agent))}</span>
+                     <span class="msg-tag">${lucideIcon('check')} Tamamlandı</span>
+                     ${diffBadge(r.added, r.removed)}
+                   </div>
+                   <div class="msg-text">${renderMarkdown(String(r.finalText).slice(0, 1400))}</div>
+                 </div>
+               </article>`
+            : ''
+        }
+      </div>
     `);
   }
 
@@ -499,6 +600,42 @@ export function renderPopovers() {
   if (plusBtn) {
     plusBtn.classList.toggle('is-open', Boolean(store.plusPopoverOpen));
     plusBtn.setAttribute('aria-expanded', store.plusPopoverOpen ? 'true' : 'false');
+  }
+
+  const mcpPop = document.getElementById('mcp-target-popover');
+  const mcpBtn = document.getElementById('btn-mcp-target');
+  if (mcpPop) {
+    mcpPop.classList.toggle('is-open', Boolean(store.mcpTargetPopoverOpen));
+    mcpPop.setAttribute('aria-hidden', store.mcpTargetPopoverOpen ? 'false' : 'true');
+    if (mcpBtn) mcpBtn.setAttribute('aria-expanded', store.mcpTargetPopoverOpen ? 'true' : 'false');
+    if (store.mcpTargetPopoverOpen) {
+      const ides = mcpIdeAgents();
+      const rowsHtml = [
+        `<button type="button" class="plus-row${!store.mcpTarget ? ' active' : ''}" data-select-mcp-target="">
+           <span>Doğrudan (IDE Devri Yok)</span>
+           <span class="agent-badge">${!store.mcpTarget ? 'Seçili' : 'Kapalı'}</span>
+         </button>`,
+        ...ides.map((a) => {
+          const isSel = store.mcpTarget === a.agent;
+          return `
+            <button type="button" class="plus-row${isSel ? ' active' : ''}" data-select-mcp-target="${escapeHtml(a.agent)}">
+              <span style="display:flex;align-items:center;gap:8px">
+                <img class="chip-logo" src="${agentIconPath(a.agent)}" alt="" />
+                <span>${escapeHtml(a.display)}</span>
+              </span>
+              <span class="agent-badge">${isSel ? 'Seçili' : 'MCP'}</span>
+            </button>
+          `;
+        }),
+      ].join('');
+      mcpPop.innerHTML = `
+        <div class="popover-head">
+          <span>IDE MCP Hedefi</span>
+          <span>Görev bitince devret</span>
+        </div>
+        ${rowsHtml}
+      `;
+    }
   }
 
   const pop = document.getElementById('model-popover');
