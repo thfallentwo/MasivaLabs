@@ -216,6 +216,67 @@
   color: var(--text-muted);
 }
 
+.cust-chev {
+  transition: transform 0.24s var(--ease);
+}
+
+.sidebar-nav-btn.is-open .cust-chev {
+  transform: rotate(180deg);
+}
+
+.sidebar-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  padding-left: 14px;
+  pointer-events: none;
+  transition: max-height 0.28s var(--ease), opacity 0.2s ease, margin 0.2s ease;
+}
+
+.sidebar-submenu.is-open {
+  max-height: 140px;
+  opacity: 1;
+  margin: 2px 0 4px;
+  pointer-events: auto;
+}
+
+.sidebar.is-expanded .sidebar-sub-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.mcp-ext-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.mcp-ext-card {
+  padding: 13px;
+  border-radius: 13px;
+  background: var(--surface-chip);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcp-ext-card.is-enabled {
+  border-color: rgba(52, 211, 153, 0.38);
+}
+
+.mcp-ext-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
 .sidebar-badge {
   margin-left: auto;
   min-width: 17px;

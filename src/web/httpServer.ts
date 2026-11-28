@@ -29,13 +29,18 @@ import { runOrchestration, type OrchestrationMode } from '../core/orchestrator';
 import {
   accumulateAgentStats,
   apiKeyStatusList,
+  buildActiveExternalMcpSummary,
   createSkill,
+  deleteExternalMcpServer,
   discoverSkills,
+  listExternalMcpServers,
   readAgentPrefs,
   readProfileStats,
   recordAgentFeedback,
   recordFiveHourTokens,
+  saveExternalMcpServer,
   saveProviderApiKey,
+  toggleExternalMcpServer,
   updateAgentPref,
 } from '../core/customization';
 import { clearGitHubAuth, commitAndPush, getGitStatus, saveGitHubAuth, setGitRemote } from '../core/git';
@@ -441,6 +446,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       });
     }
     if (p === '/api/ollama/status') return json(res, 200, await getOllamaRecommendation());
+    if (p === '/api/mcp/external') return json(res, 200, { servers: listExternalMcpServers(activeSvc.root) });
     if (p === '/api/mcp/setup') {
       const root = activeSvc.root;
       const entry = (ag: string) => ({
@@ -509,6 +515,10 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     }
     if (designContext && designContext.trim()) {
       parts.push(`CURRENT DESIGN STUDIO HTML/CSS:\n${designContext.trim().slice(0, 3500)}`);
+    }
+    const extMcp = buildActiveExternalMcpSummary(activeSvc.root);
+    if (extMcp) {
+      parts.push(`ACTIVE EXTERNAL MCP SERVERS:\n${extMcp}`);
     }
     return parts.join('\n\n');
   }
@@ -797,6 +807,36 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
           agent: assignedAgent,
         }),
       );
+    }
+    if (p === '/api/mcp/external/save') {
+      const envRaw = body.env && typeof body.env === 'object' ? (body.env as Record<string, unknown>) : undefined;
+      const env: Record<string, string> | undefined = envRaw
+        ? Object.fromEntries(Object.entries(envRaw).map(([k, v]) => [k, String(v ?? '')]))
+        : undefined;
+      return json(res, 200, {
+        servers: saveExternalMcpServer(activeSvc.root, {
+          id: String(body.id ?? ''),
+          name: body.name !== undefined ? String(body.name) : undefined,
+          description: body.description !== undefined ? String(body.description) : undefined,
+          category: body.category !== undefined ? String(body.category) : undefined,
+          transport: body.transport === 'http' ? 'http' : body.transport === 'stdio' ? 'stdio' : undefined,
+          command: body.command !== undefined ? String(body.command) : undefined,
+          args: Array.isArray(body.args) ? body.args.map(String) : undefined,
+          url: body.url !== undefined ? String(body.url) : undefined,
+          env,
+          enabled: body.enabled !== undefined ? Boolean(body.enabled) : undefined,
+        }),
+      });
+    }
+    if (p === '/api/mcp/external/toggle') {
+      return json(res, 200, {
+        servers: toggleExternalMcpServer(activeSvc.root, String(body.id ?? ''), Boolean(body.enabled)),
+      });
+    }
+    if (p === '/api/mcp/external/delete') {
+      return json(res, 200, {
+        servers: deleteExternalMcpServer(activeSvc.root, String(body.id ?? '')),
+      });
     }
     if (p === '/api/mcp/install') {
       const client = String(body.client ?? '').trim().toLowerCase();

@@ -1609,7 +1609,6 @@ function renderCustomizationView() {
       <div class="cust-tabs">
         <button type="button" class="cust-tab-btn${tab === 'tasks' ? ' active' : ''}" data-cust-tab="tasks">${lucideIcon('tasks')} Görevler (Tasks)</button>
         <button type="button" class="cust-tab-btn${tab === 'skills' ? ' active' : ''}" data-cust-tab="skills">${lucideIcon('cpu')} Yetenekler (Skills)</button>
-        <button type="button" class="cust-tab-btn" data-open-plugins="1">${lucideIcon('sliders')} Plugins</button>
       </div>
       ${tab === 'tasks' ? tasksHtml : skillsHtml}
     </div>
@@ -1625,12 +1624,73 @@ function renderPluginsView() {
     desc: 'Sohbette /design komutuyla canlı CSS tasarım üretir; sağ panelde boyutlandırılabilir, taşınabilir ve renk/metin düzenlenebilir Design Studio açar.',
   };
   const showDesign = !q || `${designPlugin.name} ${designPlugin.desc}`.toLowerCase().includes(q);
+  const mcps = Array.isArray(store.externalMcps) ? store.externalMcps : [];
+  const filteredMcps = q
+    ? mcps.filter((m) => `${m.name} ${m.description} ${m.category} ${m.id}`.toLowerCase().includes(q))
+    : mcps;
+
+  const mcpCardsHtml = filteredMcps
+    .map((m) => {
+      const isExp = store.expandedMcpServer === m.id;
+      const cmdStr = m.transport === 'http' ? m.url || '' : `${m.command || ''} ${(m.args || []).join(' ')}`.trim();
+      const envInputsHtml = (m.envKeys || []).length
+        ? m.envKeys
+            .map((ek) => {
+              const masked = m.envValues?.[ek] || '';
+              return `
+                <div>
+                  <div class="muted-sub" style="margin-bottom:3px">${escapeHtml(ek)} ${masked ? `<span style="color:var(--good)">(${escapeHtml(masked)})</span>` : ''}</div>
+                  <input type="password" class="field" data-ext-env="${escapeHtml(m.id)}:${escapeHtml(ek)}" placeholder="${masked ? 'Değiştirmek için yeni değer gir...' : `${ek} değeri veya JSON yolu...`}" />
+                </div>
+              `;
+            })
+            .join('')
+        : '';
+
+      return `
+        <div class="mcp-ext-card${m.enabled ? ' is-enabled' : ''}">
+          <div class="plugin-card-top">
+            <div style="min-width:0">
+              <div style="font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>${escapeHtml(m.name)}</span>
+                <span class="agent-badge">${escapeHtml(m.category)}</span>
+              </div>
+              <div class="muted-sub">${m.enabled ? 'Bağlı · Aktif' : m.configured ? 'Yapılandırıldı · Pasif' : 'Bağlı değil'} · ${escapeHtml(m.transport.toUpperCase())}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+              <button type="button" class="sub-chip${m.enabled ? ' active' : ''}" data-toggle-ext-mcp="${escapeHtml(m.id)}" data-next-enabled="${m.enabled ? '0' : '1'}">${m.enabled ? 'Aktif' : 'Bağla'}</button>
+              <button type="button" class="sub-chip" data-expand-ext-mcp="${escapeHtml(m.id)}">${isExp ? 'Kapat' : 'Ayarla'}</button>
+            </div>
+          </div>
+          <div class="card-desc">${escapeHtml(m.description)}</div>
+          ${
+            isExp
+              ? `
+            <div class="mcp-ext-drawer">
+              <div>
+                <div class="muted-sub" style="margin-bottom:3px">${m.transport === 'http' ? 'API / MCP Endpoint URL' : 'Komut & Argümanlar'}</div>
+                <input class="field mono-text" data-ext-cmd="${escapeHtml(m.id)}" value="${escapeHtml(cmdStr)}" style="font-size:12px" />
+              </div>
+              ${envInputsHtml}
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary" data-save-ext-mcp="${escapeHtml(m.id)}" data-ext-transport="${escapeHtml(m.transport)}">Kaydet & Etkinleştir</button>
+                ${m.configured ? `<button type="button" class="btn" data-del-ext-mcp="${escapeHtml(m.id)}">Bağlantıyı Sıfırla</button>` : ''}
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `;
+    })
+    .join('');
+
   return `
     <div class="plugins-modal-shell">
       <div class="plugins-modal-head">
         <div class="custom-searchbar plugins-searchbar">
           ${lucideIcon('search')}
-          <input id="plugins-search-input" placeholder="Plugin ara..." value="${escapeHtml(store.pluginsQuery || '')}" autocomplete="off" />
+          <input id="plugins-search-input" placeholder="Plugin veya MCP ara (ElevenLabs, Docs, Sheets, Excel, Flow, Higgsfield)..." value="${escapeHtml(store.pluginsQuery || '')}" autocomplete="off" />
           ${q ? '<button type="button" class="custom-searchbar-clear" data-clear-input="plugins-search-input">×</button>' : ''}
         </div>
         <button type="button" class="plugin-add-disabled" disabled title="Yeni plugin yükleme yakında">+</button>
@@ -1663,8 +1723,30 @@ function renderPluginsView() {
             </div>
           </div>
         `
-            : '<div class="card"><div class="card-desc">Aramanla eşleşen plugin bulunamadı.</div></div>'
+            : ''
         }
+      </div>
+
+      <div style="margin-top:6px">
+        <div class="row-between" style="margin-bottom:8px">
+          <strong style="font-size:13.5px">Harici MCP Bağlantıları (MCP Servers)</strong>
+          <span class="muted-sub">.synergy/mcp-servers.json</span>
+        </div>
+        <div class="mcp-ext-grid">
+          ${mcpCardsHtml || '<div class="card"><div class="card-desc">Eşleşen MCP bulunamadı.</div></div>'}
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:4px">
+        <div class="card-title"><span>+ Özel MCP Sunucusu Bağla</span></div>
+        <div class="profile-form-grid">
+          <input id="custom-mcp-name" class="field" placeholder="Sunucu adı (ör: Notion, Slack, Figma)..." />
+          <input id="custom-mcp-cmd" class="field mono-text" placeholder="Komut veya URL (ör: npx -y @modelcontextprotocol/server-slack)" />
+          <input id="custom-mcp-env" class="field mono-text" placeholder="Env KEY=VALUE (opsiyonel)" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:8px">
+          <button type="button" class="btn btn-primary" id="btn-save-custom-mcp">MCP Ekle & Bağla</button>
+        </div>
       </div>
     </div>
   `;

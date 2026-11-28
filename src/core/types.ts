@@ -120,6 +120,22 @@ export interface ApiKeyEntry {
   masked: string;
 }
 
+export interface ExternalMcpServer {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  transport: 'stdio' | 'http';
+  command: string;
+  args: string[];
+  url?: string;
+  envKeys: string[];
+  envValues?: Record<string, string>;
+  configured: boolean;
+  enabled: boolean;
+  builtin?: boolean;
+}
+
 export interface SkillInfo {
   name: string;
   description: string;

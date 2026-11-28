@@ -110,7 +110,7 @@ function ensureActiveChatLockFromEvents() {
 }
 
 async function refreshFast() {
-  const [memRes, keysRes, skillsRes, treeRes, gitRes, usageRes, prefsRes, srcRes] = await Promise.allSettled([
+  const [memRes, keysRes, skillsRes, treeRes, gitRes, usageRes, prefsRes, srcRes, extMcpRes] = await Promise.allSettled([
     apiGet('/api/memory'),
     apiGet('/api/settings/api-keys'),
     apiGet('/api/skills'),
@@ -119,6 +119,7 @@ async function refreshFast() {
     apiGet('/api/usage'),
     apiGet('/api/agents/prefs'),
     apiGet('/api/project/sources'),
+    apiGet('/api/mcp/external'),
   ]);
   if (memRes.status === 'fulfilled') store.memory = memRes.value;
   if (keysRes.status === 'fulfilled') store.apiKeys = keysRes.value.keys ?? [];
@@ -126,6 +127,7 @@ async function refreshFast() {
   if (treeRes.status === 'fulfilled') store.treeFiles = treeRes.value.files ?? [];
   if (gitRes.status === 'fulfilled') store.gitStatus = gitRes.value;
   if (srcRes.status === 'fulfilled') store.projectSources = srcRes.value.sources ?? [];
+  if (extMcpRes.status === 'fulfilled') store.externalMcps = extMcpRes.value.servers ?? [];
   if (usageRes.status === 'fulfilled') {
     store.usage = usageRes.value;
     if (usageRes.value?.profileStats) store.profileStats = usageRes.value.profileStats;
@@ -1209,6 +1211,38 @@ function wireEvents() {
         return;
       }
 
+      const toggleCust = t.closest('[data-toggle-customization]');
+      if (toggleCust) {
+        if (!store.sidebarExpanded) {
+          store.sidebarExpanded = true;
+          store.customizationMenuOpen = true;
+          saveLayoutToggles();
+        } else {
+          store.customizationMenuOpen = !store.customizationMenuOpen;
+        }
+        renderSidebar();
+        return;
+      }
+
+      const custOpenBtn = t.closest('[data-cust-open]');
+      if (custOpenBtn) {
+        const target = custOpenBtn.dataset.custOpen;
+        store.plusPopoverOpen = false;
+        store.modelPopoverOpen = false;
+        store.mcpTargetPopoverOpen = false;
+        if (target === 'plugins') {
+          store.activeView = 'plugins';
+          renderAll();
+          refreshFast();
+          return;
+        }
+        store.customizationTab = target === 'skills' ? 'skills' : 'tasks';
+        store.activeView = 'customization';
+        renderAll();
+        refreshFast();
+        return;
+      }
+
       const viewBtn = t.closest('[data-view]');
       if (viewBtn) {
         const nextView = viewBtn.dataset.view;
@@ -1302,6 +1336,90 @@ function wireEvents() {
         store.activeView = null;
         renderViewOverlay(handleCanvasSend);
         openRightCanvas('design');
+        return;
+      }
+
+      const expExtMcp = t.closest('[data-expand-ext-mcp]');
+      if (expExtMcp) {
+        const id = expExtMcp.dataset.expandExtMcp;
+        store.expandedMcpServer = store.expandedMcpServer === id ? null : id;
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      const togExtMcp = t.closest('[data-toggle-ext-mcp]');
+      if (togExtMcp) {
+        const id = togExtMcp.dataset.toggleExtMcp;
+        const enabled = togExtMcp.dataset.nextEnabled === '1';
+        const res = await apiPost('/api/mcp/external/toggle', { id, enabled });
+        store.externalMcps = res.servers ?? store.externalMcps;
+        renderViewOverlay(handleCanvasSend);
+        showToast(enabled ? `${id} etkinleştirildi` : `${id} duraklatıldı`);
+        return;
+      }
+
+      const saveExtMcp = t.closest('[data-save-ext-mcp]');
+      if (saveExtMcp) {
+        const id = saveExtMcp.dataset.saveExtMcp;
+        const transport = saveExtMcp.dataset.extTransport === 'http' ? 'http' : 'stdio';
+        const rawCmd = document.querySelector(`[data-ext-cmd="${CSS.escape(id)}"]`)?.value?.trim() || '';
+        const env = {};
+        document.querySelectorAll(`[data-ext-env^="${CSS.escape(id)}:"]`).forEach((inp) => {
+          const fullKey = inp.dataset.extEnv || '';
+          const ek = fullKey.slice(id.length + 1);
+          const v = inp.value?.trim();
+          if (ek && v) env[ek] = v;
+        });
+        const parts = rawCmd.split(/\s+/).filter(Boolean);
+        const payload =
+          transport === 'http'
+            ? { id, transport, url: rawCmd, env, enabled: true }
+            : { id, transport, command: parts[0] || '', args: parts.slice(1), env, enabled: true };
+        const res = await apiPost('/api/mcp/external/save', payload);
+        store.externalMcps = res.servers ?? store.externalMcps;
+        store.expandedMcpServer = null;
+        renderViewOverlay(handleCanvasSend);
+        showToast(`${id} MCP kaydedildi ve bağlandı`);
+        return;
+      }
+
+      const delExtMcp = t.closest('[data-del-ext-mcp]');
+      if (delExtMcp) {
+        const id = delExtMcp.dataset.delExtMcp;
+        const res = await apiPost('/api/mcp/external/delete', { id });
+        store.externalMcps = res.servers ?? store.externalMcps;
+        store.expandedMcpServer = null;
+        renderViewOverlay(handleCanvasSend);
+        showToast(`${id} bağlantısı kaldırıldı`);
+        return;
+      }
+
+      if (t.id === 'btn-save-custom-mcp') {
+        const name = document.getElementById('custom-mcp-name')?.value?.trim() || '';
+        const rawCmd = document.getElementById('custom-mcp-cmd')?.value?.trim() || '';
+        const rawEnv = document.getElementById('custom-mcp-env')?.value?.trim() || '';
+        if (!name || !rawCmd) return showToast('MCP adı ve komut/URL gerekli');
+        const id = name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+        const isUrl = /^https?:\/\//i.test(rawCmd);
+        const parts = rawCmd.split(/\s+/).filter(Boolean);
+        const env = {};
+        if (rawEnv.includes('=')) {
+          const eq = rawEnv.indexOf('=');
+          env[rawEnv.slice(0, eq).trim()] = rawEnv.slice(eq + 1).trim();
+        }
+        const res = await apiPost('/api/mcp/external/save', {
+          id,
+          name,
+          transport: isUrl ? 'http' : 'stdio',
+          command: isUrl ? '' : parts[0],
+          args: isUrl ? [] : parts.slice(1),
+          url: isUrl ? rawCmd : '',
+          env,
+          enabled: true,
+        });
+        store.externalMcps = res.servers ?? store.externalMcps;
+        renderViewOverlay(handleCanvasSend);
+        showToast(`Özel MCP bağlandı: ${name}`);
         return;
       }
 

@@ -127,6 +127,26 @@ export function renderSidebar() {
     btn.classList.toggle('active', Boolean(store.activeView) && store.activeView === view);
   });
 
+  const custBtn = document.querySelector('.sidebar-nav-btn[data-toggle-customization]');
+  const custSub = document.getElementById('customization-submenu');
+  const custOpen = Boolean(store.customizationMenuOpen && store.sidebarExpanded);
+  if (custBtn) {
+    custBtn.setAttribute('aria-expanded', custOpen ? 'true' : 'false');
+    custBtn.classList.toggle('is-open', custOpen);
+    custBtn.classList.toggle('active', store.activeView === 'customization' || store.activeView === 'plugins');
+  }
+  if (custSub) {
+    custSub.classList.toggle('is-open', custOpen);
+    custSub.setAttribute('aria-hidden', custOpen ? 'false' : 'true');
+    custSub.querySelectorAll('[data-cust-open]').forEach((b) => {
+      const k = b.dataset.custOpen;
+      const active =
+        (k === 'plugins' && store.activeView === 'plugins') ||
+        (store.activeView === 'customization' && store.customizationTab === k);
+      b.classList.toggle('active', active);
+    });
+  }
+
   const projList = document.getElementById('sidebar-projects');
   if (projList) {
     const groups = Array.isArray(store.projectGroups) ? store.projectGroups : [];
