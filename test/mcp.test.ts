@@ -20,7 +20,7 @@ async function connect(defaultAgent?: string, root?: string) {
 }
 
 describe('MCP tools', () => {
-  it('exposes the eleven tools with tiny descriptions', async () => {
+  it('exposes the twelve tools with tiny descriptions', async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -32,6 +32,7 @@ describe('MCP tools', () => {
       'lock_file',
       'post_status',
       'read_feed',
+      'request_approval',
       'save_project_memory',
       'send_command',
       'unlock_file',

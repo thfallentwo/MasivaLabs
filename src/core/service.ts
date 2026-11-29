@@ -16,6 +16,8 @@ import {
 import type { DB } from './store';
 import type {
   AgentRow,
+  ApprovalCategory,
+  ApprovalRow,
   ChatRow,
   CommandRow,
   CommandStatus,
@@ -30,6 +32,18 @@ import type {
   RoleRow,
   StateSnapshot,
 } from './types';
+
+export const APPROVAL_CATEGORIES = ['git_push', 'file_delete', 'expensive_op', 'design_preview', 'general'] as const;
+
+/** Detect default operations that require explicit human approval before execution. */
+export function classifyApprovalCategory(text: string): ApprovalCategory | null {
+  if (!text) return null;
+  if (/\bgit\s+push\b/i.test(text)) return 'git_push';
+  if (/\b(?:rm\s+-rf|unlink|delete\s+file|dosya\s+sil)\b/i.test(text)) return 'file_delete';
+  if (/\b(?:deploy|npm\s+publish|terraform\s+apply|pahalı|expensive)\b/i.test(text)) return 'expensive_op';
+  if (/\b(?:design\s+preview|tasarım|önizleme)\b/i.test(text)) return 'design_preview';
+  return null;
+}
 
 const DEFAULT_ROLES: Array<[string, string]> = [
   ['Çevirmen', 'Limiti bol ve hızlı modellerle (DeepSeek, Gemini CLI, Ollama veya Google Çeviri) prompttaki teknik terimleri koruyarak seçilen dile çevirir.'],
@@ -1092,6 +1106,112 @@ export class Synergy {
     return this.db.prepare("SELECT * FROM commands WHERE status='pending' ORDER BY id").all() as CommandRow[];
   }
 
+  /** Mark any expired pending approvals as expired and notify the requesting agent once. */
+  sweepExpiredApprovals(): number {
+    const now = this.clock();
+    return this.db
+      .transaction(() => {
+        const rows = this.db
+          .prepare("SELECT * FROM approvals WHERE status='pending' AND expires_at<=? ORDER BY id")
+          .all(now) as ApprovalRow[];
+        for (const r of rows) {
+          this.db.prepare("UPDATE approvals SET status='expired', resolved_at=? WHERE id=?").run(now, r.id);
+          this.addEvent({
+            agent: 'system',
+            type: 'system',
+            to: r.agent,
+            text: `[APPROVAL_EXPIRED #${r.id}] ${r.description}`,
+          });
+        }
+        return rows.length;
+      })
+      .immediate();
+  }
+
+  /** Create a non-blocking human approval request that expires after `ttlSeconds`. */
+  requestApproval(input: {
+    agent?: string;
+    category?: ApprovalCategory;
+    description: string;
+    preview?: string;
+    ttlSeconds?: number;
+  }): ApprovalRow {
+    const agent = normalizeAgent(input.agent);
+    const description = String(input.description ?? '').trim().slice(0, 600);
+    if (!description) throw new Error('approval description is empty');
+    const preview = input.preview !== undefined && input.preview !== null ? String(input.preview).slice(0, 4000) : null;
+    const rawCat = input.category;
+    const category: ApprovalCategory =
+      rawCat && (APPROVAL_CATEGORIES as readonly string[]).includes(rawCat)
+        ? rawCat
+        : classifyApprovalCategory(`${description} ${preview ?? ''}`) ?? 'general';
+    const rawTtl = Number(input.ttlSeconds);
+    const ttlSeconds = Number.isFinite(rawTtl) ? Math.max(1, Math.min(86_400, Math.floor(rawTtl))) : 600;
+    const now = this.clock();
+    const expiresAt = now + ttlSeconds * 1000;
+
+    return this.db
+      .transaction(() => {
+        this.ensureAgent(agent);
+        const info = this.db
+          .prepare(
+            "INSERT INTO approvals(ts,agent,category,description,preview,status,expires_at) VALUES(?,?,?,?,?,'pending',?)",
+          )
+          .run(now, agent, category, description, preview, expiresAt);
+        const id = Number(info.lastInsertRowid);
+        this.addEvent({
+          agent,
+          type: 'system',
+          text: `[APPROVAL_REQUEST #${id}] (${category}) ${description}`,
+        });
+        return this.db.prepare('SELECT * FROM approvals WHERE id=?').get(id) as ApprovalRow;
+      })
+      .immediate();
+  }
+
+  /** Resolve a pending approval (`approve` or `deny`) and notify the requesting agent in feed. */
+  resolveApproval(id: number, decision: 'approve' | 'deny', note?: string): ApprovalRow {
+    if (!Number.isInteger(id) || id <= 0) throw new Error('invalid approval id');
+    if (decision !== 'approve' && decision !== 'deny') {
+      throw new Error('decision must be approve or deny');
+    }
+    this.sweepExpiredApprovals();
+    const now = this.clock();
+    const cleanNote = note ? String(note).trim().slice(0, 300) || null : null;
+
+    return this.db
+      .transaction(() => {
+        const row = this.db.prepare('SELECT * FROM approvals WHERE id=?').get(id) as ApprovalRow | undefined;
+        if (!row) throw new Error('approval not found');
+        if (row.status === 'expired') throw new Error('approval expired');
+        if (row.status !== 'pending') throw new Error(`approval already ${row.status}`);
+        const nextStatus = decision === 'approve' ? 'approved' : 'denied';
+        this.db
+          .prepare('UPDATE approvals SET status=?, resolved_at=?, note=? WHERE id=?')
+          .run(nextStatus, now, cleanNote, id);
+        this.ensureAgent('human');
+        const label = decision === 'approve' ? 'APPROVAL_APPROVED' : 'APPROVAL_DENIED';
+        this.addEvent({
+          agent: 'human',
+          type: 'human',
+          to: row.agent,
+          text: `[${label} #${id}] ${row.description}${cleanNote ? ` — ${cleanNote}` : ''}`,
+        });
+        return this.db.prepare('SELECT * FROM approvals WHERE id=?').get(id) as ApprovalRow;
+      })
+      .immediate();
+  }
+
+  pendingApprovals(): ApprovalRow[] {
+    this.sweepExpiredApprovals();
+    return this.db.prepare("SELECT * FROM approvals WHERE status='pending' ORDER BY id").all() as ApprovalRow[];
+  }
+
+  getApproval(id: number): ApprovalRow | null {
+    this.sweepExpiredApprovals();
+    return (this.db.prepare('SELECT * FROM approvals WHERE id=?').get(id) as ApprovalRow | undefined) ?? null;
+  }
+
   trustedAgents(): string[] {
     return (this.db.prepare('SELECT agent FROM trusted_agents ORDER BY agent').all() as { agent: string }[]).map(
       (r) => r.agent,
@@ -1166,6 +1286,7 @@ export class Synergy {
       agents,
       locks,
       pendingCommands: this.pendingCommands(),
+      pendingApprovals: this.pendingApprovals(),
       trustedAgents: this.trustedAgents(),
       pendingResearch: this.pendingResearch(),
       pausedAgents: this.pausedAgents(),

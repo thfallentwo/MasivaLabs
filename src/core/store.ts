@@ -64,6 +64,19 @@ CREATE TABLE IF NOT EXISTS commands(
   status TEXT NOT NULL DEFAULT 'pending'
 );
 CREATE INDEX IF NOT EXISTS commands_status ON commands(status, id);
+CREATE TABLE IF NOT EXISTS approvals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  agent TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'general',
+  description TEXT NOT NULL,
+  preview TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  expires_at INTEGER NOT NULL,
+  resolved_at INTEGER,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, id);
 CREATE TABLE IF NOT EXISTS trusted_agents(
   agent TEXT PRIMARY KEY,
   ts INTEGER NOT NULL
@@ -104,7 +117,7 @@ CREATE TABLE IF NOT EXISTS chats(
 );
 `;
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** Open (and migrate) the Synergy database. Use ':memory:' for tests. */
 export function openDb(file: string): DB {

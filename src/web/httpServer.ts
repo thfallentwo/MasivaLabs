@@ -49,7 +49,7 @@ import {
   toggleExternalMcpServer,
   updateAgentPref,
 } from '../core/customization';
-import { clearGitHubAuth, commitAndPush, getGitStatus, saveGitHubAuth, setGitRemote } from '../core/git';
+import { clearGitHubAuth, commitAndPush, createGitCheckpoint, getGitStatus, saveGitHubAuth, setGitRemote } from '../core/git';
 import { openAgentTarget } from '../core/launcher';
 import { LiveObserver } from '../core/liveObserver';
 import { dbPath, normalizeFile } from '../core/paths';
@@ -59,7 +59,15 @@ import { syncSynergyMarkdown, synergyMdPath } from '../core/sharedMemoryDoc';
 import { openDb } from '../core/store';
 import { translatePrompt } from '../core/translate';
 import { listProjectFiles } from '../core/tree';
-import type { AgentView, CommandRow, PermissionProfile, ProjectMeta, StateSnapshot, UsageItem } from '../core/types';
+import type {
+  AgentView,
+  ApprovalCategory,
+  CommandRow,
+  PermissionProfile,
+  ProjectMeta,
+  StateSnapshot,
+  UsageItem,
+} from '../core/types';
 import { collectUsageWindow } from '../core/usage';
 import {
   addWorkflowAttachment,
@@ -349,6 +357,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       a: state.agents.map((a) => [a.name, a.status, a.deliveryMode, a.added, a.removed, a.last_file, a.last_summary]),
       l: state.locks.map((l) => [l.file, l.agent]),
       c: state.pendingCommands.map((c) => [c.id, c.status]),
+      ap: (state.pendingApprovals ?? []).map((a) => [a.id, a.status]),
       t: state.trustedAgents,
       r: state.pendingResearch.map((r) => [r.id, r.status]),
       p: state.pausedAgents,
@@ -558,6 +567,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/api/agents/cli-status') return json(res, 200, { cli: await getCliStatusList() });
     if (p === '/api/agents/catalog') return json(res, 200, { agents: await getAgentCatalog(activeSvc.root) });
     if (p === '/api/dispatcher/status') return json(res, 200, dispatcher.status());
+    if (p === '/api/approvals') return json(res, 200, { pending: activeSvc.pendingApprovals() });
     if (p === '/api/synergy-md') {
       const info = syncSynergyMarkdown(activeSvc);
       return json(res, 200, {
@@ -772,6 +782,17 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     }
     if (p === '/api/message') {
       const text = String(body.text ?? '');
+      const cpMatch = /^\/checkpoint(?:\s+(.*))?$/i.exec(text.trim());
+      if (cpMatch) {
+        const cp = createGitCheckpoint(activeSvc.root, cpMatch[1]);
+        if (!cp.ok) return json(res, 400, { error: cp.error || 'checkpoint failed', checkpoint: cp });
+        const noticeRes = activeSvc.postNotice(
+          'system',
+          `[CHECKPOINT] ${cp.shortHash} (${cp.branch}) — ${cp.message} | Geri dönüş: ${cp.rollbackCmd} (otomatik push yok)`,
+        );
+        scheduleTick();
+        return json(res, 200, { ok: true, id: noticeRes.id, checkpoint: cp });
+      }
       const imageUrl = body.image ? String(body.image) : null;
       const sent = activeSvc.humanSend(text, imageUrl);
       const ev = activeSvc.recentEvents(1)[0];
@@ -1139,6 +1160,41 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       return json(res, 200, result);
     }
     if (p === '/api/command/revoke') return json(res, 200, { revoked: activeSvc.revokeTrustedAgent(String(body.agent ?? '')) });
+    if (p === '/api/approvals/request') {
+      const approval = activeSvc.requestApproval({
+        agent: body.agent ? String(body.agent) : undefined,
+        category: body.category ? (String(body.category) as ApprovalCategory) : undefined,
+        description: String(body.description ?? ''),
+        preview: body.preview !== undefined ? String(body.preview) : undefined,
+        ttlSeconds: body.ttlSeconds !== undefined ? Number(body.ttlSeconds) : undefined,
+      });
+      scheduleTick();
+      return json(res, 200, { approval });
+    }
+    if (p === '/api/approvals/resolve') {
+      const id = Number(body.id);
+      const decision = body.decision === 'approve' ? 'approve' : body.decision === 'deny' ? 'deny' : null;
+      if (!decision) return json(res, 400, { error: 'decision must be approve or deny' });
+      try {
+        const approval = activeSvc.resolveApproval(id, decision, body.note ? String(body.note) : undefined);
+        scheduleTick();
+        return json(res, 200, { approval });
+      } catch (e) {
+        const msg = (e as Error).message;
+        const code = /expired|already/i.test(msg) ? 409 : /not found|invalid/i.test(msg) ? 404 : 400;
+        return json(res, code, { error: msg });
+      }
+    }
+    if (p === '/api/checkpoint') {
+      const cp = createGitCheckpoint(activeSvc.root, body.label ? String(body.label) : undefined);
+      if (!cp.ok) return json(res, 400, { error: cp.error || 'checkpoint failed', checkpoint: cp });
+      const noticeRes = activeSvc.postNotice(
+        'system',
+        `[CHECKPOINT] ${cp.shortHash} (${cp.branch}) — ${cp.message} | Geri dönüş: ${cp.rollbackCmd} (otomatik push yok)`,
+      );
+      scheduleTick();
+      return json(res, 200, { ok: true, id: noticeRes.id, checkpoint: cp });
+    }
     if (p === '/api/research/reply') {
       const { eventId } = activeSvc.completeResearch(Number(body.id), String(body.report ?? ''));
       return json(res, 200, { ok: true, eventId });

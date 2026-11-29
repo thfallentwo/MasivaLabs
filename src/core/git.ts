@@ -217,3 +217,64 @@ export function commitAndPush(
 
   return { ok: true, hash, pushed, output: [commitOut, pushOut].filter(Boolean).join('\n') };
 }
+
+export interface CheckpointResult {
+  ok: boolean;
+  hash?: string;
+  shortHash?: string;
+  branch?: string;
+  message: string;
+  changedFiles: number;
+  rollbackCmd?: string;
+  error?: string;
+}
+
+/** Create a strictly local git checkpoint commit (never runs `git push`). */
+export function createGitCheckpoint(root: string, label?: string): CheckpointResult {
+  let isRepo = false;
+  try {
+    isRepo = runGit(root, ['rev-parse', '--is-inside-work-tree']) === 'true';
+  } catch {
+    isRepo = false;
+  }
+  if (!isRepo) {
+    return { ok: false, message: '', changedFiles: 0, error: 'git reposu bulunamadı' };
+  }
+
+  const dirtyRaw = runGit(root, ['status', '--porcelain']);
+  const changedFiles = dirtyRaw ? dirtyRaw.split(/\r?\n/).filter((l) => l.trim().length > 0).length : 0;
+  const cleanLabel = (label ?? '').trim().slice(0, 80);
+  const message = `checkpoint: ${cleanLabel || new Date().toISOString()}`;
+
+  if (changedFiles > 0) {
+    runGit(root, ['add', '-A']);
+    const st = getGitStatus(root);
+    const stored = readStoredGitHubAuth();
+    const commitArgs: string[] = [];
+    if (!st.userName && stored.userName) commitArgs.push('-c', `user.name=${stored.userName}`);
+    if (!st.userEmail && stored.userEmail) commitArgs.push('-c', `user.email=${stored.userEmail}`);
+    commitArgs.push('commit', '-m', message);
+    runGit(root, commitArgs);
+  }
+
+  let hash = '';
+  let shortHash = '';
+  let branch = '';
+  try {
+    hash = runGit(root, ['rev-parse', 'HEAD']);
+    shortHash = runGit(root, ['rev-parse', '--short', 'HEAD']);
+    branch = runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  } catch {
+    return { ok: false, message, changedFiles, error: 'henüz commit yok; checkpoint için en az bir dosya değişikliği gerekli' };
+  }
+
+  return {
+    ok: true,
+    hash,
+    shortHash,
+    branch,
+    message,
+    changedFiles,
+    rollbackCmd: `git reset --hard ${shortHash}`,
+  };
+}

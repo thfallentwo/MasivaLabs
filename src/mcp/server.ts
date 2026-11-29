@@ -7,7 +7,7 @@ import { createSkill } from '../core/customization';
 import { appendMemoryDecision, buildSharedContextPrompt, recordHandoff, setProjectGoal } from '../core/memory';
 import { queryPerplexityApi } from '../core/perplexity';
 import { ACTIONS } from '../core/protocol';
-import type { Synergy } from '../core/service';
+import { APPROVAL_CATEGORIES, type Synergy } from '../core/service';
 
 export interface McpOptions {
   /** Used when a tool call omits agent_name (set via the SYNERGY_AGENT env var). */
@@ -242,6 +242,36 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
         });
         svc.postNotice(whoAgent, `Created workspace skill "${a.name}" (${list.length} total)`);
         return `SKILL_CREATED ${a.name} (${list.length} skills total)` + svc.unreadDigest(whoAgent);
+      }),
+  );
+
+  server.registerTool(
+    'request_approval',
+    {
+      description:
+        'Request user approval for sensitive actions (git_push, file_delete, expensive_op, design_preview). Non-blocking.',
+      inputSchema: {
+        agent_name: name,
+        category: z.enum(APPROVAL_CATEGORIES).optional(),
+        description: z.string(),
+        preview: z.string().optional(),
+        ttl_seconds: z.number().int().min(1).max(86400).optional(),
+      },
+    },
+    (a) =>
+      reply(() => {
+        const whoAgent = who(a.agent_name);
+        const row = svc.requestApproval({
+          agent: whoAgent,
+          category: a.category,
+          description: a.description,
+          preview: a.preview,
+          ttlSeconds: a.ttl_seconds,
+        });
+        return (
+          `APPROVAL_PENDING #${row.id} (${row.category}) — non-blocking, decision will arrive in feed` +
+          svc.unreadDigest(whoAgent)
+        );
       }),
   );
 
