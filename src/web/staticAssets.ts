@@ -67,7 +67,7 @@ export function tryServeStaticAsset(
 
   const upMatch = /^\/uploads\/([a-z0-9-]+\.(png|jpg|jpeg|webp|gif))$/i.exec(reqPath);
   if (upMatch) {
-    const file = resolveInside(path.join(projectRoot, '.synergy', 'uploads'), [upMatch[1]]);
+    const file = resolveInside(path.join(projectRoot, '.masivalabs', 'uploads'), [upMatch[1]]);
     const ext = upMatch[2].toLowerCase();
     const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
     if (!file || !sendFile(res, file, mime, 'public, max-age=3600')) return sendNotFound(res);
@@ -77,7 +77,7 @@ export function tryServeStaticAsset(
   const srcMatch = /^\/sources\/([^/]+)$/.exec(reqPath);
   if (srcMatch) {
     const safe = path.basename(decodeURIComponent(srcMatch[1]));
-    const file = resolveInside(path.join(projectRoot, '.synergy', 'sources'), [safe]);
+    const file = resolveInside(path.join(projectRoot, '.masivalabs', 'sources'), [safe]);
     if (!file || !sendFile(res, file, guessMime(safe), 'public, max-age=3600')) return sendNotFound(res);
     return true;
   }

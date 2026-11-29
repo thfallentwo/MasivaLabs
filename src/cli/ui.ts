@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SYNERGY_DIR, dbPath, requireRoot, resolveRoot } from '../core/paths';
-import { Synergy } from '../core/service';
+import { MASIVALABS_DIR, dbPath, requireRoot, resolveRoot } from '../core/paths';
+import { MasivaLabs } from '../core/service';
 import { openDb } from '../core/store';
 import { runDemo, seedProject } from '../demo/scenario';
 import { startUiServer } from '../web/httpServer';
@@ -23,18 +23,18 @@ export async function ui(opts: UiCliOptions): Promise<void> {
   let root: string;
   let cleanup = () => {};
   if (opts.demo) {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'synergy-demo-'));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'masivalabs-demo-'));
     seedProject(root);
     cleanup = () => fs.rmSync(root, { recursive: true, force: true });
   } else {
     const targetDir = opts.root ? path.resolve(opts.root) : resolveRoot({ cwd: process.cwd() });
-    if (!fs.existsSync(path.join(targetDir, SYNERGY_DIR))) {
+    if (!fs.existsSync(path.join(targetDir, MASIVALABS_DIR))) {
       init({ root: targetDir, linkRules: false });
     }
     root = requireRoot({ root: opts.root });
   }
   const db = openDb(dbPath(root));
-  const svc = new Synergy(db, { root });
+  const svc = new MasivaLabs(db, { root });
   const port = opts.port ? Number(opts.port) : undefined;
   if (port !== undefined && !(port > 0 && port < 65536)) throw new Error('invalid --port');
   const server = await startUiServer(svc, { port, uiDir: findUiDir() });

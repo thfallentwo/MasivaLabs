@@ -267,7 +267,7 @@ export function renderTopbar() {
   const projName = document.getElementById('project-name');
   if (projName) {
     const raw = store.project || 'Masiva Labs';
-    projName.textContent = raw.toLowerCase() === 'synergy' ? 'Masiva Labs' : raw;
+    projName.textContent = raw.toLowerCase() === 'masivalabs' ? 'Masiva Labs' : raw;
   }
 
   const grpPill = document.getElementById('project-group-pill');

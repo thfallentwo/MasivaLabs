@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 
 export function makeClock(start = 1_000_000) {
@@ -11,12 +11,12 @@ export function makeClock(start = 1_000_000) {
   return clock;
 }
 
-export function memSynergy(opts: { ttl?: number } = {}) {
+export function memMasivaLabs(opts: { ttl?: number } = {}) {
   const clock = makeClock();
-  const svc = new Synergy(openDb(':memory:'), { root: '/proj', clock, lockTtlMs: opts.ttl });
+  const svc = new MasivaLabs(openDb(':memory:'), { root: '/proj', clock, lockTtlMs: opts.ttl });
   return { svc, clock };
 }
 
 export function tmpRoot() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'synergy-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'masivalabs-'));
 }

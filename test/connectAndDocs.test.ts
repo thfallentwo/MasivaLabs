@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectAgent, detectLocalAgents } from '../src/core/connect';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
 import { findUiDir } from '../src/web/uiDir';
@@ -43,10 +43,10 @@ describe('connect & local agent detection (Görev 09)', () => {
 
     const parsed = JSON.parse(fs.readFileSync(res.configPath, 'utf8'));
     expect(parsed.mcpServers.customTool).toEqual({ command: 'node', args: ['tool.js'] });
-    expect(parsed.mcpServers.synergy).toMatchObject({
+    expect(parsed.mcpServers.masivalabs).toMatchObject({
       command: 'npx',
       args: ['-y', 'masivalabs', 'serve', '--root', root],
-      env: { SYNERGY_AGENT: 'cursor' },
+      env: { MASIVALABS_AGENT: 'cursor' },
     });
 
     const after = detectLocalAgents(root, { homeDir });
@@ -79,8 +79,8 @@ describe('connect & local agent detection (Görev 09)', () => {
     const toml = fs.readFileSync(tomlPath, 'utf8');
     expect(toml).toContain('model = "gpt-5"');
     expect(toml).toContain('approval_policy = "on-request"');
-    expect(toml.match(/\[mcp_servers\.synergy\]/g)).toHaveLength(1);
-    expect(toml).toContain('SYNERGY_AGENT = "codex"');
+    expect(toml.match(/\[mcp_servers\.masivalabs\]/g)).toHaveLength(1);
+    expect(toml).toContain('MASIVALABS_AGENT = "codex"');
 
     const after = detectLocalAgents(root, { homeDir });
     expect(after.find((a) => a.id === 'codex')?.connected).toBe(true);
@@ -94,9 +94,9 @@ describe('connect & local agent detection (Görev 09)', () => {
 
   it('exposes GET /api/doctor, GET /api/connect/agents, and POST /api/connect for cursor inside temp root', async () => {
     const root = tmpRoot();
-    fs.writeFileSync(path.join(root, 'SYNERGY_RULES.md'), '# Rules\n', 'utf8');
+    fs.writeFileSync(path.join(root, 'MASIVALABS_RULES.md'), '# Rules\n', 'utf8');
 
-    const svc = new Synergy(openDb(path.join(root, '.synergy', 'synergy.db')), { root });
+    const svc = new MasivaLabs(openDb(path.join(root, '.masivalabs', 'masivalabs.db')), { root });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
     const base = srv.url.replace(/\/$/, '');
 
@@ -117,7 +117,7 @@ describe('connect & local agent detection (Görev 09)', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Synergy-Token': srv.token,
+        'X-MasivaLabs-Token': srv.token,
       },
       body: JSON.stringify({ agent: 'cursor' }),
     });
@@ -146,7 +146,7 @@ describe('repository documentation files (Görev 09)', () => {
     expect(readme).toContain('npx masivalabs doctor');
     expect(readme).toContain('DispatcherGuard');
     expect(readme).toContain('VISION.md');
-    expect(readme).toContain('Synergy.md');
+    expect(readme).toContain('MasivaLabs.md');
     expect(readme).toContain('Claude Code');
     expect(readme).toContain('Codex CLI');
     expect(readme).toContain('Gemini CLI');
@@ -175,9 +175,9 @@ describe('repository documentation files (Görev 09)', () => {
     expect(changelog).toContain('1.0.0');
 
     const agentsMd = readDoc('AGENTS.md');
-    expect(agentsMd).toContain('SYNERGY_RULES.md');
+    expect(agentsMd).toContain('MASIVALABS_RULES.md');
     expect(agentsMd).toContain('VISION.md');
-    expect(agentsMd).toContain('Synergy.md');
+    expect(agentsMd).toContain('MasivaLabs.md');
 
     const llmsTxt = readDoc('llms.txt');
     expect(llmsTxt).toContain('masivalabs');

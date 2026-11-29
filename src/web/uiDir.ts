@@ -10,5 +10,5 @@ export function findUiDir(): string {
     if (fs.existsSync(path.join(cand, 'index.html'))) return cand;
     dir = path.dirname(dir);
   }
-  throw new Error('Synergy UI files (ui/index.html) not found');
+  throw new Error('MasivaLabs UI files (ui/index.html) not found');
 }

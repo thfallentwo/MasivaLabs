@@ -11,7 +11,7 @@ export interface RunningServerInfo {
 
 /** Return the local runtime discovery file path for the running Masiva Labs HTTP server. */
 export function serverInfoPath(root: string): string {
-  return path.join(root, '.synergy', 'server.json');
+  return path.join(root, '.masivalabs', 'server.json');
 }
 
 /** Persist active local server metadata so stdio bridges and CLI tools can discover it. */
@@ -21,7 +21,7 @@ export function writeServerInfo(root: string, info: RunningServerInfo): void {
   fs.writeFileSync(file, JSON.stringify(info, null, 2), { encoding: 'utf8', mode: 0o600 });
 }
 
-/** Read and validate `.synergy/server.json`; returns null if missing or malformed. */
+/** Read and validate `.masivalabs/server.json`; returns null if missing or malformed. */
 export function readServerInfo(root: string): RunningServerInfo | null {
   try {
     const file = serverInfoPath(root);
@@ -48,7 +48,7 @@ export function readServerInfo(root: string): RunningServerInfo | null {
   }
 }
 
-/** Remove `.synergy/server.json` if present (optionally only when owned by `expectedPid`). */
+/** Remove `.masivalabs/server.json` if present (optionally only when owned by `expectedPid`). */
 export function clearServerInfo(root: string, expectedPid?: number): void {
   try {
     const file = serverInfoPath(root);

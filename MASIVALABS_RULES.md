@@ -1,6 +1,6 @@
-# SYNERGY RULES
+# MASIVALABS RULES
 
-You share this repo with other AI agents. Coordinate through the `synergy` MCP tools.
+You share this repo with other AI agents. Coordinate through the `masivalabs` MCP tools.
 Keep every message tiny. Never paste code into messages.
 
 1. Task start: call `read_feed`.

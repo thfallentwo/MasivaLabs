@@ -21,9 +21,9 @@ describe('normalizeFile', () => {
 });
 
 describe('findRoot', () => {
-  it('finds .synergy walking upwards', () => {
+  it('finds .masivalabs walking upwards', () => {
     const root = tmpRoot();
-    fs.mkdirSync(path.join(root, '.synergy'));
+    fs.mkdirSync(path.join(root, '.masivalabs'));
     const deep = path.join(root, 'a', 'b');
     fs.mkdirSync(deep, { recursive: true });
     expect(fs.realpathSync(findRoot(deep)!)).toBe(fs.realpathSync(root));
@@ -33,17 +33,17 @@ describe('findRoot', () => {
 import { requireRoot } from '../src/core/paths';
 
 describe('requireRoot', () => {
-  it('refuses to guess without .synergy, honours --root, finds existing', () => {
-    const saved = process.env.SYNERGY_DIR;
-    delete process.env.SYNERGY_DIR;
+  it('refuses to guess without .masivalabs, honours --root, finds existing', () => {
+    const saved = process.env.MASIVALABS_DIR;
+    delete process.env.MASIVALABS_DIR;
     try {
       const bare = tmpRoot();
-      expect(() => requireRoot({ cwd: bare })).toThrow(/No \.synergy\/ directory found/);
+      expect(() => requireRoot({ cwd: bare })).toThrow(/No \.masivalabs\/ directory found/);
       expect(requireRoot({ root: bare })).toBe(path.resolve(bare));
-      fs.mkdirSync(path.join(bare, '.synergy'));
+      fs.mkdirSync(path.join(bare, '.masivalabs'));
       expect(fs.realpathSync(requireRoot({ cwd: bare }))).toBe(fs.realpathSync(bare));
     } finally {
-      if (saved !== undefined) process.env.SYNERGY_DIR = saved;
+      if (saved !== undefined) process.env.MASIVALABS_DIR = saved;
     }
   });
 });

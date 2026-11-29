@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS chats(
 
 export const SCHEMA_VERSION = 14;
 
-/** Open (and migrate) the Synergy database. Use ':memory:' for tests. */
+/** Open (and migrate) the MasivaLabs database. Use ':memory:' for tests. */
 export function openDb(file: string): DB {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);

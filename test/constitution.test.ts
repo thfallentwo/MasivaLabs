@@ -9,8 +9,8 @@ import {
   recordApprovedDecision,
   visionFilePath,
 } from '../src/core/constitution';
-import { Synergy } from '../src/core/service';
-import { syncSynergyMarkdown, synergyMdPath } from '../src/core/sharedMemoryDoc';
+import { MasivaLabs } from '../src/core/service';
+import { syncMasivaLabsMarkdown, masivalabsMdPath } from '../src/core/sharedMemoryDoc';
 import { openDb } from '../src/core/store';
 import { createMcpServer } from '../src/mcp/server';
 import { coreInstructionBlock, rulesMarkdown } from '../src/templates/rules';
@@ -27,7 +27,7 @@ afterEach(async () => {
 describe('Görev 10 proje anayasası + karar kaydı', () => {
   it('supports editing VISION.md via dashboard API and includes honest disclaimer', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40 });
     const base = srv.url.replace(/\/$/, '');
 
@@ -41,7 +41,7 @@ describe('Görev 10 proje anayasası + karar kaydı', () => {
 
     const saveRes = await fetch(`${base}/api/constitution/vision`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ content: '# Proje Vizyonu\n- Yalnızca ekleyici değişiklik yap.\n- Express yerine native HTTP kullan.' }),
     });
     expect(saveRes.status).toBe(200);
@@ -51,9 +51,9 @@ describe('Görev 10 proje anayasası + karar kaydı', () => {
     expect(fs.existsSync(visionFilePath(root))).toBe(true);
   });
 
-  it('lets two conflicting agents propose decisions via record_decision, approves one, rejects other, and reflects binding rule in Synergy.md', async () => {
+  it('lets two conflicting agents propose decisions via record_decision, approves one, rejects other, and reflects binding rule in MasivaLabs.md', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     const mcpCodex = createMcpServer(svc, { defaultAgent: 'codex' });
     const mcpGemini = createMcpServer(svc, { defaultAgent: 'gemini' });
 
@@ -84,21 +84,21 @@ describe('Görev 10 proje anayasası + karar kaydı', () => {
     // User approves Codex direction and rejects Gemini direction
     const approveRes = await fetch(`${base}/api/constitution/decisions/resolve`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ id: codexId, decision: 'approve' }),
     });
     expect(approveRes.status).toBe(200);
 
     const rejectRes = await fetch(`${base}/api/constitution/decisions/resolve`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ id: geminiId, decision: 'reject' }),
     });
     expect(rejectRes.status).toBe(200);
 
-    // Newly waking agent reads Synergy.md -> sees approved decision in binding section, NOT rejected one
-    syncSynergyMarkdown(svc);
-    const md = fs.readFileSync(synergyMdPath(root), 'utf8');
+    // Newly waking agent reads MasivaLabs.md -> sees approved decision in binding section, NOT rejected one
+    syncMasivaLabsMarkdown(svc);
+    const md = fs.readFileSync(masivalabsMdPath(root), 'utf8');
     expect(md).toContain('## Project Vision & Approved Decisions');
     const bindingSection = md.split('## Project Vision & Approved Decisions')[1].split('## Key Decisions')[0];
     expect(bindingSection).toContain('API için Express yerine saf node:http kullan');
@@ -114,12 +114,12 @@ describe('Görev 10 proje anayasası + karar kaydı', () => {
     expect(snap.decisions).toHaveLength(15);
     expect(snap.archivedSummary).toContain('Önceki 3 onaylı karar özetlendi');
 
-    const decisionsMd = fs.readFileSync(path.join(root, '.synergy', 'DECISIONS.md'), 'utf8');
+    const decisionsMd = fs.readFileSync(path.join(root, '.masivalabs', 'DECISIONS.md'), 'utf8');
     expect(decisionsMd).toContain('Eski Karar Özeti');
     expect(decisionsMd).toContain('Karar #18');
   });
 
-  it('directs agents in rules templates to read VISION.md and Synergy.md on wake-up', () => {
+  it('directs agents in rules templates to read VISION.md and MasivaLabs.md on wake-up', () => {
     expect(rulesMarkdown(10)).toContain('VISION.md');
     expect(rulesMarkdown(10)).toContain('record_decision');
     expect(coreInstructionBlock()).toContain('VISION.md');

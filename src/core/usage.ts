@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describeAgent } from './agents';
-import type { Synergy } from './service';
+import type { MasivaLabs } from './service';
 import type { UsageItem } from './types';
 
 export const FIVE_HOURS_MS = 5 * 60 * 60_000;
@@ -128,7 +128,7 @@ function scanAntigravityWindowTokens(windowStart: number): number {
   return total;
 }
 
-export function collectUsageWindow(svc: Synergy, includeLocalLogs = true): { resetInMs: number; items: UsageItem[] } {
+export function collectUsageWindow(svc: MasivaLabs, includeLocalLogs = true): { resetInMs: number; items: UsageItem[] } {
   const state = svc.state();
   const now = state.now;
   const windowStart = Math.floor(now / FIVE_HOURS_MS) * FIVE_HOURS_MS;
@@ -237,6 +237,6 @@ export function collectUsageWindow(svc: Synergy, includeLocalLogs = true): { res
   return { resetInMs, items };
 }
 
-export function collectUsage(svc: Synergy): UsageItem[] {
+export function collectUsage(svc: MasivaLabs): UsageItem[] {
   return collectUsageWindow(svc).items;
 }

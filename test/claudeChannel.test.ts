@@ -11,7 +11,7 @@ import {
 } from '../src/core/claudeChannel';
 import { runOrchestration } from '../src/core/orchestrator';
 import { dbPath } from '../src/core/paths';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import type { EventRow } from '../src/core/types';
 import { createMcpServer } from '../src/mcp/server';
@@ -56,7 +56,7 @@ describe('Görev 04 Claude Code channel & image forwarding fix', () => {
   });
 
   it('pushes authorized dashboard messages and automatically falls back to pull on error', async () => {
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
     const sent: Array<{ method: string; params: { content: string; meta: Record<string, string> } }> = [];
     let shouldFail = false;
 
@@ -92,7 +92,7 @@ describe('Görev 04 Claude Code channel & image forwarding fix', () => {
 
     const root = tmpRoot();
     const db = openDb(dbPath(root));
-    const svc = new Synergy(db, { root });
+    const svc = new MasivaLabs(db, { root });
     svc.readFeed({ agent: 'claude-code' });
     svc.humanSend('@claude-code acil kontrol et');
     db.close();
@@ -106,7 +106,7 @@ describe('Görev 04 Claude Code channel & image forwarding fix', () => {
   });
 
   it('exposes claude/channel capability metadata in createMcpServer and /api/mcp/setup', async () => {
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
     const mcp = createMcpServer(svc, { defaultAgent: 'claude-code', enableClaudeChannel: true });
     expect(mcp.channelEnabled).toBe(true);
     expect(CLAUDE_CHANNEL_CAPABILITY).toBe('claude/channel');
@@ -127,15 +127,15 @@ describe('Görev 04 Claude Code channel & image forwarding fix', () => {
         requirements: string;
       };
     };
-    expect(data.claudeCode.command).toContain('claude mcp add synergy');
-    expect(data.claudeCode.channelCommand).toContain('--dangerously-load-development-channels server:synergy');
+    expect(data.claudeCode.command).toContain('claude mcp add masivalabs');
+    expect(data.claudeCode.channelCommand).toContain('--dangerously-load-development-channels server:masivalabs');
     expect(data.claudeCode.hookCommand).toContain('hook-inbox');
     expect(Array.isArray(data.claudeCode.hookConfig.hooks.UserPromptSubmit)).toBe(true);
     expect(data.claudeCode.requirements).toContain('pull');
   });
 
   it('forwards uploaded image paths through /api/orchestrate and runOrchestration', async () => {
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
     const seenImages: Array<string[] | undefined> = [];
 
     await runOrchestration(
@@ -154,19 +154,19 @@ describe('Görev 04 Claude Code channel & image forwarding fix', () => {
     const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const upRes = await fetch(`${base}/api/upload`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ dataUrl: tinyPng }),
     });
     expect(upRes.status).toBe(200);
     const { url } = (await upRes.json()) as { url: string };
     expect(url).toMatch(/^\/uploads\/.+\.png$/);
 
-    const expectedFile = path.join(svc.root, '.synergy', 'uploads', path.basename(url));
+    const expectedFile = path.join(svc.root, '.masivalabs', 'uploads', path.basename(url));
     expect(fs.existsSync(expectedFile)).toBe(true);
 
     const msgRes = await fetch(`${base}/api/message`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ text: 'görselde ne var', image: url }),
     });
     expect(msgRes.status).toBe(200);
@@ -174,7 +174,7 @@ describe('Görev 04 Claude Code channel & image forwarding fix', () => {
     // Passing unconfigured cursor/none won't hit external network; we verify request is accepted and image exists on recent human event
     const orcRes = await fetch(`${base}/api/orchestrate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ mode: 'direct', prompt: 'görselde ne var', agents: ['cursor'], sync: true }),
     });
     expect(orcRes.status).toBe(200);

@@ -3,9 +3,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeAgent } from './agents';
-import { SYNERGY_DIR } from './paths';
+import { MASIVALABS_DIR } from './paths';
 import { formatEvent, formatLocks } from './protocol';
-import type { Synergy } from './service';
+import type { MasivaLabs } from './service';
 import { maskSecrets } from './sharedMemoryDoc';
 import type { LockRow } from './types';
 
@@ -37,18 +37,18 @@ const MAX_DECISIONS = 40;
 const MAX_HANDOFFS = 25;
 
 function memoryJsonPath(root: string): string {
-  return path.join(root, SYNERGY_DIR, 'memory.json');
+  return path.join(root, MASIVALABS_DIR, 'memory.json');
 }
 
 function contextMdPath(root: string): string {
-  return path.join(root, SYNERGY_DIR, 'context.md');
+  return path.join(root, MASIVALABS_DIR, 'context.md');
 }
 
 function emptyMemory(): ProjectMemory {
   return { goal: '', decisions: [], handoffs: [], updatedAt: Date.now() };
 }
 
-/** Read persistent project memory (`.synergy/memory.json`). */
+/** Read persistent project memory (`.masivalabs/memory.json`). */
 export function readProjectMemory(root: string): ProjectMemory {
   const file = memoryJsonPath(root);
   if (!fs.existsSync(file)) return emptyMemory();
@@ -65,7 +65,7 @@ export function readProjectMemory(root: string): ProjectMemory {
   }
 }
 
-/** Render human- and agent-readable markdown for `.synergy/context.md`. */
+/** Render human- and agent-readable markdown for `.masivalabs/context.md`. */
 export function renderContextMarkdown(mem: ProjectMemory, locks: LockRow[] = [], diffSummary = ''): string {
   const lines: string[] = [
     '# Project Context (Masiva Labs)',
@@ -104,21 +104,21 @@ export function renderContextMarkdown(mem: ProjectMemory, locks: LockRow[] = [],
 
 function writeMemory(root: string, mem: ProjectMemory, locks: LockRow[] = [], diffSummary = ''): ProjectMemory {
   mem.updatedAt = Date.now();
-  const dir = path.join(root, SYNERGY_DIR);
+  const dir = path.join(root, MASIVALABS_DIR);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(memoryJsonPath(root), JSON.stringify(mem, null, 2), 'utf8');
   fs.writeFileSync(contextMdPath(root), renderContextMarkdown(mem, locks, diffSummary), 'utf8');
   return mem;
 }
 
-/** Update the shared project goal and sync `.synergy/context.md`. */
+/** Update the shared project goal and sync `.masivalabs/context.md`. */
 export function setProjectGoal(root: string, goal: string): ProjectMemory {
   const mem = readProjectMemory(root);
   mem.goal = String(goal ?? '').trim().slice(0, 1000);
   return writeMemory(root, mem);
 }
 
-/** Append an architectural or implementation decision and sync `.synergy/context.md`. */
+/** Append an architectural or implementation decision and sync `.masivalabs/context.md`. */
 export function appendMemoryDecision(root: string, agent: string, text: string): ProjectMemory {
   const clean = String(text ?? '').trim().slice(0, 800);
   if (!clean) throw new Error('decision text is empty');
@@ -135,7 +135,7 @@ export function appendMemoryDecision(root: string, agent: string, text: string):
   return writeMemory(root, mem);
 }
 
-/** Record an explicit task/context handoff between agents and sync `.synergy/context.md`. */
+/** Record an explicit task/context handoff between agents and sync `.masivalabs/context.md`. */
 export function recordHandoff(
   root: string,
   entry: { from: string; to: string; goal: string; files?: string[]; notes?: string },
@@ -200,7 +200,7 @@ export function getGitDiffSummary(root: string, maxChars = 3000): string {
 
 /** Build a structured context prompt block from shared memory, locks, recent room events, and optional git diff. */
 export function buildSharedContextPrompt(
-  svc: Synergy,
+  svc: MasivaLabs,
   opts: { includeDiff?: boolean; maxEvents?: number } = {},
 ): string {
   const mem = readProjectMemory(svc.root);
@@ -236,7 +236,7 @@ export function buildSharedContextPrompt(
 }
 
 /** Build a zero-copy-paste continuation brief for switching models when hitting quota/limit walls. */
-export function buildHandoffBrief(svc: Synergy, targetAgent?: string): string {
+export function buildHandoffBrief(svc: MasivaLabs, targetAgent?: string): string {
   const mem = readProjectMemory(svc.root);
   const state = svc.state();
   const diff = getGitDiffSummary(svc.root, 2500);

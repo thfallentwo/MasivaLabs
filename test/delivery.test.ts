@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { syncAgentRuleFiles } from '../src/core/rulesHelper';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { rulesMarkdown } from '../src/templates/rules';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
@@ -38,7 +38,7 @@ async function callMcpTool(base: string, token: string, agent: string, name: str
 describe('Mesaj teslimi v1 & kural dosyaları (Görev 03)', () => {
   it('delivers dashboard @mention to mock agent on next MCP tool call exactly once, marked as untrusted data', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
     const base = srv.url.replace(/\/$/, '');
 
@@ -65,7 +65,7 @@ describe('Mesaj teslimi v1 & kural dosyaları (Görev 03)', () => {
 
   it('delivers multi-recipient @mention (@codex,claude) once to each targeted agent', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
     const base = srv.url.replace(/\/$/, '');
 
@@ -104,7 +104,7 @@ describe('Mesaj teslimi v1 & kural dosyaları (Görev 03)', () => {
     const content = fs.readFileSync(claudeFile, 'utf8');
     expect(content).toContain('# Benim Özel Kurallarım');
     expect(content).toContain('- Asla bunu silme');
-    expect(content).toContain('SYNERGY_RULES.md');
+    expect(content).toContain('MASIVALABS_RULES.md');
     expect(content).toContain('[UNTRUSTED_FEED_DATA]');
 
     const second = syncAgentRuleFiles(root, { createMissing: false });

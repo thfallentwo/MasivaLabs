@@ -10,14 +10,14 @@ import {
   recordHandoff,
   setProjectGoal,
 } from '../src/core/memory';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { tmpRoot } from './helpers';
 
 describe('shared project memory', () => {
-  it('stores goal, decisions, and handoffs and renders .synergy/context.md', () => {
+  it('stores goal, decisions, and handoffs and renders .masivalabs/context.md', () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
 
     setProjectGoal(root, 'Build zero-conflict multi-agent auth refactor');
     appendMemoryDecision(root, 'codex', 'Split JWT verification into middleware');
@@ -34,7 +34,7 @@ describe('shared project memory', () => {
     expect(mem.decisions).toHaveLength(1);
     expect(mem.handoffs).toHaveLength(1);
 
-    const ctxPath = path.join(root, '.synergy', 'context.md');
+    const ctxPath = path.join(root, '.masivalabs', 'context.md');
     expect(fs.existsSync(ctxPath)).toBe(true);
     const md = fs.readFileSync(ctxPath, 'utf8');
     expect(md).toContain('Build zero-conflict multi-agent auth refactor');

@@ -3,9 +3,9 @@
 > Local-first multi-agent coding workspace and MCP server (`127.0.0.1`) that keeps IDE agents and CLI/API models coordinated around shared project memory, file locks, and an explicit project vision.
 
 ## CLI Commands
-- `npx masivalabs` — One-command startup in any project folder (auto-initializes `.synergy/` if missing and launches the local dashboard)
+- `npx masivalabs` — One-command startup in any project folder (auto-initializes `.masivalabs/` if missing and launches the local dashboard)
 - `npx masivalabs --demo` — Runs a simulated multi-agent session in an isolated temporary directory
-- `npx masivalabs init [--root DIR] [--force] [--link-rules] [--write]` — Initializes `.synergy/`, `SYNERGY_RULES.md`, and client MCP snippets
+- `npx masivalabs init [--root DIR] [--force] [--link-rules] [--write]` — Initializes `.masivalabs/`, `MASIVALABS_RULES.md`, and client MCP snippets
 - `npx masivalabs serve [--root DIR]` — Runs the stdio MCP server for IDE/CLI agents
 - `npx masivalabs doctor [--root DIR] [--json]` — Checks local server, connected agents, timeouts, and rule files
 - `npx masivalabs hook-inbox [--root DIR] [--agent NAME]` — Prints unread inbox messages for `UserPromptSubmit` pull fallback
@@ -15,8 +15,8 @@
 - [src/core/connect.ts](src/core/connect.ts) — Local agent detection (`detectLocalAgents`) and safe config merging (`connectAgent`)
 - [src/core/doctor.ts](src/core/doctor.ts) — Diagnostics for server health, agent sessions, timeouts, and rule links
 - [src/core/dispatcher.ts](src/core/dispatcher.ts) — `DispatcherGuard` concurrency/loop protection and delivery mode resolution
-- [src/core/constitution.ts](src/core/constitution.ts) — `VISION.md` and `.synergy/DECISIONS.md` management
-- [src/core/sharedMemoryDoc.ts](src/core/sharedMemoryDoc.ts) — Server-only `Synergy.md` sync, daily chat archive, and secret masking
+- [src/core/constitution.ts](src/core/constitution.ts) — `VISION.md` and `.masivalabs/DECISIONS.md` management
+- [src/core/sharedMemoryDoc.ts](src/core/sharedMemoryDoc.ts) — Server-only `MasivaLabs.md` sync, daily chat archive, and secret masking
 - [src/core/claudeChannel.ts](src/core/claudeChannel.ts) — Claude Code `notifications/claude/channel` poller and hook setup
 - [src/core/apiRunner.ts](src/core/apiRunner.ts) — Headless CLI and direct API runners with `read_only` default profile and stall guards
 - [src/mcp/server.ts](src/mcp/server.ts) — MCP server tools (`read_feed`, `post_status`, `lock_file`, `unlock_file`, `ask_agent`, `record_decision`, etc.)

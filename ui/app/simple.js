@@ -30,7 +30,7 @@ const els = {
 };
 
 function getToken() {
-  return document.querySelector('meta[name="synergy-token"]')?.content || '';
+  return document.querySelector('meta[name="masivalabs-token"]')?.content || '';
 }
 
 function readStorage(key) {
@@ -62,7 +62,7 @@ async function apiPost(url, body = {}) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Synergy-Token': getToken(),
+      'X-MasivaLabs-Token': getToken(),
     },
     body: JSON.stringify(body),
   });

@@ -456,7 +456,7 @@ function renderMemoryTab() {
 
     <div class="card">
       <div class="card-title">
-        <span>.synergy/context.md</span>
+        <span>.masivalabs/context.md</span>
         <button type="button" class="sub-chip" data-copy-encoded="${encodeURIComponent(ctxMd)}">Kopyala</button>
       </div>
       <pre class="mono-box">${escapeHtml(ctxMd || 'Henüz bağlam yok.')}</pre>
@@ -696,7 +696,7 @@ function renderSourcesTab() {
         <span style="display:inline-flex;align-items:center;gap:6px">${lucideIcon('sources')} Proje & Sohbet Kaynakları (${sources.length})</span>
         <button type="button" class="btn btn-primary" id="btn-upload-source">+ Dosya Ekle</button>
       </div>
-      <div class="card-desc">Buraya eklenen dosyalar sohbet boyunca .synergy/sources içinde saklanır; tüm ajanlar istedikleri zaman okuyabilir.</div>
+      <div class="card-desc">Buraya eklenen dosyalar sohbet boyunca .masivalabs/sources içinde saklanır; tüm ajanlar istedikleri zaman okuyabilir.</div>
       ${
         sources.length
           ? `<div class="live-activity-list" style="margin-top:8px">
@@ -1214,7 +1214,7 @@ function buildSettingsRows() {
                 Masiva Labs, farklı yapay zeka modellerini (Antigravity, Claude Desktop, Claude Code, Codex, Cursor, Gemini, DeepSeek, Ollama vb.) tek bir çalışma odasında toplayan açık kaynaklı bir MCP hub'ıdır.<br/><br/>
                 <strong>• Direct & Task Modları:</strong> Direct modunda tek veya seçili ajanlarla doğrudan sohbet edersin; Task modunda Kodla → İncele, İstişare veya Sıralı Devir ile otomatik diff denetimi çalıştırırsın.<br/>
                 <strong>• Canlı Bağlantı (Connect to Conversation):</strong> Sağ paneldeki çalışan bir ajanın düşünme ve düzenleme adımlarını tek tıkla sohbete katlanabilir süreç kartı olarak bağlarsın.<br/>
-                <strong>• Ortak Hafıza (.synergy/context.md):</strong> Ajanlar <code>save_project_memory</code> ve <code>get_project_memory</code> araçlarıyla proje kararlarını diskte paylaşır.<br/>
+                <strong>• Ortak Hafıza (.masivalabs/context.md):</strong> Ajanlar <code>save_project_memory</code> ve <code>get_project_memory</code> araçlarıyla proje kararlarını diskte paylaşır.<br/>
                 <strong>• Görevler, Yetenekler & Kısayollar:</strong> Customization altından Çevirmen/Araştırmacı görevleri atayabilir, <code>Ctrl+K</code> ile terimleri koruyarak çeviri yapabilir, <code>/</code> ile komut şablonları çağırabilirsin.<br/>
                 <strong>• Geçici Sohbet & Arşiv:</strong> Normal sohbetler silinmez, arşive alınır; Geçici sohbetler 24 saat sonra otomatik silinir.
               </div>
@@ -1730,7 +1730,7 @@ function renderPluginsView() {
       <div style="margin-top:6px">
         <div class="row-between" style="margin-bottom:8px">
           <strong style="font-size:13.5px">Harici MCP Bağlantıları (MCP Servers)</strong>
-          <span class="muted-sub">.synergy/mcp-servers.json</span>
+          <span class="muted-sub">.masivalabs/mcp-servers.json</span>
         </div>
         <div class="mcp-ext-grid">
           ${mcpCardsHtml || '<div class="card"><div class="card-desc">Eşleşen MCP bulunamadı.</div></div>'}

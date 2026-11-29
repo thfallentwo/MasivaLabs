@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { normalizeAgent } from './agents';
 import { dbPath } from './paths';
-import { Synergy } from './service';
+import { MasivaLabs } from './service';
 import { openDb } from './store';
 import type { EventRow } from './types';
 
@@ -34,7 +34,7 @@ export function formatChannelNotification(ev: EventRow): ChannelNotificationPayl
   return {
     method: CLAUDE_CHANNEL_METHOD,
     params: {
-      content: `[Synergy Dashboard] ${ev.text}${imgSuffix}`,
+      content: `[MasivaLabs Dashboard] ${ev.text}${imgSuffix}`,
       meta: {
         source: 'masivalabs-dashboard',
         sender: 'dashboard',
@@ -56,7 +56,7 @@ export interface ClaudeChannelPollerOptions {
  * via MCP `notifications/claude/channel`, automatically falling back to pull mode on failure.
  */
 export class ClaudeChannelPoller {
-  private readonly svc: Synergy;
+  private readonly svc: MasivaLabs;
   private readonly agent: string;
   private readonly intervalMs: number;
   private readonly sendNotification: (payload: ChannelNotificationPayload) => Promise<void>;
@@ -66,7 +66,7 @@ export class ClaudeChannelPoller {
   private timer: NodeJS.Timeout | null = null;
   private polling = false;
 
-  constructor(svc: Synergy, opts: ClaudeChannelPollerOptions) {
+  constructor(svc: MasivaLabs, opts: ClaudeChannelPollerOptions) {
     this.svc = svc;
     this.agent = opts.agent || 'claude-code';
     this.intervalMs = Math.max(200, opts.intervalMs ?? 1000);
@@ -124,8 +124,8 @@ export class ClaudeChannelPoller {
 
 /** Build setup commands & hook snippets for Claude Code Channels + UserPromptSubmit pull fallback. */
 export function buildClaudeChannelSetup(root: string) {
-  const command = `claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y masivalabs serve --root "${root}"`;
-  const channelCommand = 'claude --dangerously-load-development-channels server:synergy';
+  const command = `claude mcp add masivalabs -e MASIVALABS_AGENT=claude-code -- npx -y masivalabs serve --root "${root}"`;
+  const channelCommand = 'claude --dangerously-load-development-channels server:masivalabs';
   const hookCommand = `npx -y masivalabs hook-inbox --root "${root}" --agent claude-code`;
   return {
     command,
@@ -141,7 +141,7 @@ export function buildClaudeChannelSetup(root: string) {
       },
     },
     requirements:
-      'Claude Code Channels araştırma önizlemesi gerekir (--dangerously-load-development-channels server:synergy). Sadece Masiva Labs dashboard insan mesajları (allowlist) itilir; channel kapalıysa otomatik pull moduna (read_feed / hook-inbox) düşer.',
+      'Claude Code Channels araştırma önizlemesi gerekir (--dangerously-load-development-channels server:masivalabs). Sadece Masiva Labs dashboard insan mesajları (allowlist) itilir; channel kapalıysa otomatik pull moduna (read_feed / hook-inbox) düşer.',
   };
 }
 
@@ -152,7 +152,7 @@ export function readHookInbox(root: string, agentRaw = 'claude-code'): string {
   let db: ReturnType<typeof openDb> | null = null;
   try {
     db = openDb(file);
-    const svc = new Synergy(db, { root });
+    const svc = new MasivaLabs(db, { root });
     return svc.unreadDigest(agentRaw).trim();
   } catch {
     return '';

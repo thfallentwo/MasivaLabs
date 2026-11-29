@@ -23,7 +23,7 @@ interface StoredGitHubAuth {
 }
 
 function githubAuthPath(): string {
-  return path.join(process.env.AGORA_HOME || path.join(os.homedir(), '.agora'), 'github.json');
+  return path.join(process.env.MASIVALABS_HOME || path.join(os.homedir(), '.masivalabs'), 'github.json');
 }
 
 function readStoredGitHubAuth(): StoredGitHubAuth {

@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGitCheckpoint } from '../src/core/git';
-import { Synergy, classifyApprovalCategory } from '../src/core/service';
+import { MasivaLabs, classifyApprovalCategory } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { createMcpServer } from '../src/mcp/server';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
@@ -28,7 +28,7 @@ describe('Görev 07 onay kapısı + checkpoint', () => {
   });
 
   it('runs async non-blocking approval flow and delivers Approve/Deny outcome to requesting agent', async () => {
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40 });
     const base = srv.url.replace(/\/$/, '');
 
@@ -36,7 +36,7 @@ describe('Görev 07 onay kapısı + checkpoint', () => {
     svc.readFeed({ agent: 'codex' });
     const reqRes = await fetch(`${base}/api/approvals/request`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({
         agent: 'codex',
         category: 'git_push',
@@ -60,7 +60,7 @@ describe('Görev 07 onay kapısı + checkpoint', () => {
     // Approve -> requesting agent receives [APPROVAL_APPROVED #id]
     const resOk = await fetch(`${base}/api/approvals/resolve`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ id: approval.id, decision: 'approve', note: 'Devam et' }),
     });
     expect(resOk.status).toBe(200);
@@ -77,7 +77,7 @@ describe('Görev 07 onay kapısı + checkpoint', () => {
 
   it('expires approvals after TTL and refuses late resolution', () => {
     let now = 1_000_000;
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot(), clock: () => now });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot(), clock: () => now });
     svc.readFeed({ agent: 'codex' });
     const req = svc.requestApproval({
       agent: 'codex',
@@ -96,7 +96,7 @@ describe('Görev 07 onay kapısı + checkpoint', () => {
   });
 
   it('exposes request_approval over MCP cleanly', async () => {
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
     const { server } = createMcpServer(svc, { defaultAgent: 'codex' });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 't', version: '1' });
@@ -133,14 +133,14 @@ describe('Görev 07 onay kapısı + checkpoint', () => {
     expect(cp.rollbackCmd).toContain('git reset --hard ');
 
     // Also test `/checkpoint ...` through POST /api/message without push
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40 });
     const base = srv.url.replace(/\/$/, '');
 
     fs.writeFileSync(path.join(root, 'b.txt'), 'new file\n', 'utf8');
     const msgRes = await fetch(`${base}/api/message`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ text: '/checkpoint second point' }),
     });
     expect(msgRes.status).toBe(200);

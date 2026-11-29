@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export function perplexityKeyPath(root: string): string {
-  return path.join(root, '.synergy', 'secrets.json');
+  return path.join(root, '.masivalabs', 'secrets.json');
 }
 
 function maskKey(key: string): string {

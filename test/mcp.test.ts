@@ -1,13 +1,13 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { createMcpServer } from '../src/mcp/server';
-import { memSynergy, tmpRoot } from './helpers';
+import { memMasivaLabs, tmpRoot } from './helpers';
 
 async function connect(defaultAgent?: string, root?: string) {
-  const svc = root ? new Synergy(openDb(':memory:'), { root }) : memSynergy().svc;
+  const svc = root ? new MasivaLabs(openDb(':memory:'), { root }) : memMasivaLabs().svc;
   const { server, releaseAll } = createMcpServer(svc, { defaultAgent });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 't', version: '1' });

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeAgent } from './agents';
-import { SYNERGY_DIR } from './paths';
+import { MASIVALABS_DIR } from './paths';
 import { maskSecrets } from './sharedMemoryDoc';
 
 export const CONSTITUTION_DISCLAIMER =
@@ -43,11 +43,11 @@ export function visionFilePath(root: string): string {
 }
 
 function decisionsJsonPath(root: string): string {
-  return path.join(root, SYNERGY_DIR, 'decisions.json');
+  return path.join(root, MASIVALABS_DIR, 'decisions.json');
 }
 
 function decisionsMdPath(root: string): string {
-  return path.join(root, SYNERGY_DIR, 'DECISIONS.md');
+  return path.join(root, MASIVALABS_DIR, 'DECISIONS.md');
 }
 
 export function defaultVisionTemplate(projectName = 'Masiva Labs'): string {
@@ -65,7 +65,7 @@ export function defaultVisionTemplate(projectName = 'Masiva Labs'): string {
 - Kod veya dokümana gizli anahtar/token yazma.
 
 ## Temel Kararlar
-- Onaylanan kararlar \`DECISIONS.md\` ve \`Synergy.md\` üzerinden tüm ajanlara paylaşılır.
+- Onaylanan kararlar \`DECISIONS.md\` ve \`MasivaLabs.md\` üzerinden tüm ajanlara paylaşılır.
 `;
 }
 
@@ -121,7 +121,7 @@ function summarizeOlderApproved(older: DecisionRecord[], totalArchived: number):
   return `Önceki ${totalArchived} onaylı karar özetlendi (son örnekler: ${titles}).`;
 }
 
-/** Persist `.synergy/decisions.json` and compact `.synergy/DECISIONS.md` (auto-summarizing older entries). */
+/** Persist `.masivalabs/decisions.json` and compact `.masivalabs/DECISIONS.md` (auto-summarizing older entries). */
 export function writeDecisionsStore(root: string, store: DecisionsStore): DecisionsStore {
   const approved = store.records.filter((r) => r.status === 'approved');
   const pendingOrRejected = store.records.filter((r) => r.status !== 'approved');
@@ -142,7 +142,7 @@ export function writeDecisionsStore(root: string, store: DecisionsStore): Decisi
     archivedCount,
   };
 
-  fs.mkdirSync(path.join(root, SYNERGY_DIR), { recursive: true });
+  fs.mkdirSync(path.join(root, MASIVALABS_DIR), { recursive: true });
   fs.writeFileSync(decisionsJsonPath(root), JSON.stringify(nextStore, null, 2), 'utf8');
 
   const lines: string[] = [

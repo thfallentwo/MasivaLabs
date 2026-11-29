@@ -6,9 +6,7 @@
   "license": "MIT",
   "bin": {
     "masivalabs": "dist/cli/index.js",
-    "masiva": "dist/cli/index.js",
-    "synergy": "dist/cli/index.js",
-    "agora": "dist/cli/index.js"
+    "masiva": "dist/cli/index.js"
   },
   "files": [
     "dist",

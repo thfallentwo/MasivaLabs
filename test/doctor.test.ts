@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatDoctorReport, runDoctor } from '../src/core/doctor';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
 import { findUiDir } from '../src/web/uiDir';
@@ -18,7 +18,7 @@ describe('masivalabs doctor (Görev 02)', () => {
   it('detects server stopped, no connected agents, missing rules, and low timeout', async () => {
     const root = tmpRoot();
     const codexCfg = path.join(root, 'codex-config.toml');
-    fs.writeFileSync(codexCfg, '[mcp_servers.synergy]\ncommand = "npx"\n', 'utf8');
+    fs.writeFileSync(codexCfg, '[mcp_servers.masivalabs]\ncommand = "npx"\n', 'utf8');
 
     const report = await runDoctor({
       root,
@@ -44,13 +44,13 @@ describe('masivalabs doctor (Görev 02)', () => {
     expect(rulesCheck?.status).toBe('fail');
     expect(rulesCheck?.suggestion).toContain('--link-rules');
 
-    // Read-only check: doctor must NOT create .synergy/synergy.db in an empty dir
-    expect(fs.existsSync(path.join(root, '.synergy', 'synergy.db'))).toBe(false);
+    // Read-only check: doctor must NOT create .masivalabs/masivalabs.db in an empty dir
+    expect(fs.existsSync(path.join(root, '.masivalabs', 'masivalabs.db'))).toBe(false);
   });
 
-  it('warns when SYNERGY_RULES.md exists but CLAUDE.md lacks the reference', async () => {
+  it('warns when MASIVALABS_RULES.md exists but CLAUDE.md lacks the reference', async () => {
     const root = tmpRoot();
-    fs.writeFileSync(path.join(root, 'SYNERGY_RULES.md'), '# Rules\n', 'utf8');
+    fs.writeFileSync(path.join(root, 'MASIVALABS_RULES.md'), '# Rules\n', 'utf8');
     fs.writeFileSync(path.join(root, 'CLAUDE.md'), '# Claude instructions\n', 'utf8');
 
     const report = await runDoctor({
@@ -67,11 +67,11 @@ describe('masivalabs doctor (Görev 02)', () => {
 
   it('reports healthy server, agent connection, timeout, and rules when properly running', async () => {
     const root = tmpRoot();
-    fs.writeFileSync(path.join(root, 'SYNERGY_RULES.md'), '# Rules\n', 'utf8');
-    fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'Follow SYNERGY_RULES.md\n', 'utf8');
+    fs.writeFileSync(path.join(root, 'MASIVALABS_RULES.md'), '# Rules\n', 'utf8');
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'Follow MASIVALABS_RULES.md\n', 'utf8');
 
-    const db = openDb(path.join(root, '.synergy', 'synergy.db'));
-    const svc = new Synergy(db, { root });
+    const db = openDb(path.join(root, '.masivalabs', 'masivalabs.db'));
+    const svc = new MasivaLabs(db, { root });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
     const base = srv.url.replace(/\/$/, '');
 

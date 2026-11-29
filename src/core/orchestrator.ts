@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { normalizeAgent } from './agents';
 import { runAgentUnified, type UnifiedRunResult } from './apiRunner';
 import { appendMemoryDecision, buildSharedContextPrompt, getGitDiffSummary, recordHandoff } from './memory';
-import type { Synergy } from './service';
+import type { MasivaLabs } from './service';
 
 export type OrchestrationMode = 'direct' | 'debate' | 'code_review' | 'relay';
 
@@ -34,7 +34,7 @@ export type UnifiedRunnerFn = (
 const CONCISE_ROOM_RULE =
   'Keep your room update crisp and scannable (2-3 short lines summarizing what you did, changed, or decided so other agents can read it immediately; include code only when strictly required).';
 
-function postRoomReply(svc: Synergy, from: string, to: string, text: string): void {
+function postRoomReply(svc: MasivaLabs, from: string, to: string, text: string): void {
   try {
     svc.askAgent({ from, to, question: text, preserveFull: true });
   } catch {
@@ -47,7 +47,7 @@ function postRoomReply(svc: Synergy, from: string, to: string, text: string): vo
  * backed by shared project context and recorded into room events + project memory.
  */
 export async function runOrchestration(
-  svc: Synergy,
+  svc: MasivaLabs,
   input: {
     mode: OrchestrationMode;
     prompt: string;

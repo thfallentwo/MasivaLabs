@@ -43,7 +43,7 @@ const OPENAI_COMPAT_ENDPOINTS: Record<string, string> = {
 
 function readKeyAndModel(root: string, provider: string): { key: string; model: string } | null {
   try {
-    const file = path.join(root, '.synergy', 'api-keys.json');
+    const file = path.join(root, '.masivalabs', 'api-keys.json');
     if (!fs.existsSync(file)) return null;
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
     const entry = raw[provider];
@@ -716,7 +716,7 @@ function readImageAttachment(imgPath: string): { mime: string; b64: string; data
   }
 }
 
-/** Execute a direct LLM API call for an agent using `.synergy/api-keys.json`. Returns null if no key is configured. */
+/** Execute a direct LLM API call for an agent using `.masivalabs/api-keys.json`. Returns null if no key is configured. */
 export async function runAgentApiCall(
   root: string,
   agentRaw: string,

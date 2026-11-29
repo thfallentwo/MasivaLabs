@@ -4,13 +4,13 @@ import { normalizeAgent } from '../core/agents';
 import { ClaudeChannelPoller } from '../core/claudeChannel';
 import { discoverRunningServer, type RunningServerInfo } from '../core/daemon';
 import { dbPath, requireRoot } from '../core/paths';
-import { Synergy } from '../core/service';
+import { MasivaLabs } from '../core/service';
 import { openDb } from '../core/store';
 import { createMcpServer } from '../mcp/server';
 
 async function runStdioHttpBridge(info: RunningServerInfo): Promise<void> {
   const endpoint = `${info.url.replace(/\/$/, '')}/mcp`;
-  const agentName = process.env.SYNERGY_AGENT || 'stdio-bridge';
+  const agentName = process.env.MASIVALABS_AGENT || 'stdio-bridge';
   let mcpSessionId: string | undefined;
 
   const forwardMessage = async (line: string) => {
@@ -102,15 +102,15 @@ export async function serve(opts: { root?: string }): Promise<void> {
   }
 
   const db = openDb(dbPath(root));
-  const svc = new Synergy(db, { root });
-  const { server, releaseAll, channelEnabled } = createMcpServer(svc, { defaultAgent: process.env.SYNERGY_AGENT });
+  const svc = new MasivaLabs(db, { root });
+  const { server, releaseAll, channelEnabled } = createMcpServer(svc, { defaultAgent: process.env.MASIVALABS_AGENT });
 
-  const agentNorm = normalizeAgent(process.env.SYNERGY_AGENT || '');
+  const agentNorm = normalizeAgent(process.env.MASIVALABS_AGENT || '');
   const useChannel =
     channelEnabled && (process.argv.includes('--channel') || agentNorm === 'claude' || agentNorm === 'claude-code');
   const poller = useChannel
     ? new ClaudeChannelPoller(svc, {
-        agent: process.env.SYNERGY_AGENT || 'claude-code',
+        agent: process.env.MASIVALABS_AGENT || 'claude-code',
         sendNotification: (n) => server.server.notification(n),
       })
     : null;
@@ -124,7 +124,7 @@ export async function serve(opts: { root?: string }): Promise<void> {
       releaseAll();
       db.close();
     } catch (e) {
-      console.error('[synergy] shutdown error:', e);
+      console.error('[masivalabs] shutdown error:', e);
     }
     process.exit(0);
   };
@@ -135,5 +135,5 @@ export async function serve(opts: { root?: string }): Promise<void> {
 
   await server.connect(new StdioServerTransport());
   poller?.start();
-  console.error(`[synergy] MCP server ready (root: ${root})`);
+  console.error(`[masivalabs] MCP server ready (root: ${root})`);
 }

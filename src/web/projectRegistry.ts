@@ -18,21 +18,21 @@ export function samePath(a: string, b: string): boolean {
 }
 
 export function defaultProjectsFilePath(): string {
-  return path.join(process.env.AGORA_HOME || path.join(os.homedir(), '.agora'), 'projects.json');
+  return path.join(process.env.MASIVALABS_HOME || path.join(os.homedir(), '.masivalabs'), 'projects.json');
 }
 
 export function isTempTestProjectDir(dir: string): boolean {
   const norm = path.resolve(dir).toLowerCase();
   const tmp = path.resolve(os.tmpdir()).toLowerCase();
-  return (norm === tmp || norm.startsWith(tmp + path.sep)) && /[\\/]synergy-[a-z0-9]{4,}(?:[\\/]|$)/i.test(norm);
+  return (norm === tmp || norm.startsWith(tmp + path.sep)) && /[\\/]masivalabs-[a-z0-9]{4,}(?:[\\/]|$)/i.test(norm);
 }
 
 export function sourcesDirPath(root: string): string {
-  return path.join(root, '.synergy', 'sources');
+  return path.join(root, '.masivalabs', 'sources');
 }
 
 export function sourcesIndexPath(root: string): string {
-  return path.join(root, '.synergy', 'sources.json');
+  return path.join(root, '.masivalabs', 'sources.json');
 }
 
 export function readProjectSources(root: string): ProjectSourceMeta[] {

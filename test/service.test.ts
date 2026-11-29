@@ -3,34 +3,34 @@ import { createSkill } from '../src/core/customization';
 import { getGitStatus } from '../src/core/git';
 import { resolveAgentLaunchTarget } from '../src/core/launcher';
 import { summarizeFinalText } from '../src/core/liveObserver';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { addWorkflowAttachment, mutateWorkflowTask, readWorkflow, saveWorkflowPatch, stepWorkflowAutopilot } from '../src/core/workflow';
 import { openDb } from '../src/core/store';
-import { memSynergy, tmpRoot } from './helpers';
+import { memMasivaLabs, tmpRoot } from './helpers';
 
 describe('post_status', () => {
   it('stores and returns an id; trims long summaries', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     const long = Array.from({ length: 25 }, (_, i) => `w${i}`).join(' ');
     const out = svc.postStatus({ agent: 'claude', action: 'modified', file: 'src/auth.ts', summary: long });
     expect(out).toMatch(/^OK #1 \(trimmed to 20w\)/);
     expect(svc.recentEvents()[0].text.split(' ')).toHaveLength(20);
   });
   it('rejects bad action, empty summary, outside paths', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     expect(() => svc.postStatus({ agent: 'a', action: 'NOPE', file: 'a', summary: 'x' })).toThrow(/action/);
     expect(() => svc.postStatus({ agent: 'a', action: 'INFO', file: 'a', summary: ' ' })).toThrow(/empty/);
     expect(() => svc.postStatus({ agent: 'a', action: 'INFO', file: '../a', summary: 'x' })).toThrow(/outside/);
   });
   it('allows no file and accumulates line counts', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.postStatus({ agent: 'claude', action: 'INFO', file: '-', summary: 'hi', added: 10, removed: 2 });
     svc.postStatus({ agent: 'claude', action: 'MODIFIED', file: 'a.ts', summary: 'x', added: 5, removed: 1 });
     const a = svc.state().agents[0];
     expect([a.added, a.removed, a.last_file]).toEqual([15, 3, 'a.ts']);
   });
   it('warns when the file is locked by another agent', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.lockFile({ agent: 'cursor', file: 'a.ts' });
     expect(svc.postStatus({ agent: 'claude', action: 'MODIFIED', file: 'a.ts', summary: 'x' })).toContain('WARN a.ts is locked by cursor');
   });
@@ -38,35 +38,35 @@ describe('post_status', () => {
 
 describe('locks', () => {
   it('grants, denies others, renews own', () => {
-    const { svc, clock } = memSynergy();
+    const { svc, clock } = memMasivaLabs();
     expect(svc.lockFile({ agent: 'claude', file: 'a.ts' })).toMatch(/^OK a\.ts locked 10m/);
     clock.advance(180_000);
     expect(svc.lockFile({ agent: 'cursor', file: 'a.ts' })).toMatch(/^DENIED a\.ts held by claude 3m, expires in 7m/);
     expect(svc.lockFile({ agent: 'claude', file: './a.ts' })).toMatch(/^OK a\.ts renewed/);
   });
   it('expires and tells the room', () => {
-    const { svc, clock } = memSynergy({ ttl: 60_000 });
+    const { svc, clock } = memMasivaLabs({ ttl: 60_000 });
     svc.lockFile({ agent: 'claude', file: 'a.ts' });
     clock.advance(61_000);
     expect(svc.lockFile({ agent: 'cursor', file: 'a.ts' })).toMatch(/^OK a\.ts locked/);
     expect(svc.recentEvents().some((e) => e.type === 'system' && /expired/.test(e.text))).toBe(true);
   });
   it('only the owner unlocks; unlocking free file is ok', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.lockFile({ agent: 'claude', file: 'a.ts' });
     expect(svc.unlockFile({ agent: 'cursor', file: 'a.ts' })).toMatch(/^DENIED a\.ts held by claude/);
     expect(svc.unlockFile({ agent: 'claude', file: 'a.ts' })).toMatch(/^OK a\.ts unlocked/);
     expect(svc.unlockFile({ agent: 'claude', file: 'a.ts' })).toMatch(/^OK a\.ts not locked/);
   });
   it('releases all locks of an agent', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.lockFile({ agent: 'claude', file: 'a.ts' });
     svc.lockFile({ agent: 'claude', file: 'b.ts' });
     expect(svc.releaseAgentLocks('Claude')).toBe(2);
     expect(svc.state().locks).toHaveLength(0);
   });
   it('human /lock and /unlock', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.humanSend('/lock config.ts');
     expect(svc.lockFile({ agent: 'claude', file: 'config.ts' })).toMatch(/DENIED config\.ts held by human/);
     svc.humanSend('/unlock config.ts');
@@ -76,7 +76,7 @@ describe('locks', () => {
 
 describe('feed + digest', () => {
   it('piggybacks unread messages on any tool reply, once', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.readFeed({ agent: 'cursor' }); // register cursor
     svc.postStatus({ agent: 'claude', action: 'MODIFIED', file: 'a.ts', summary: 'Added role' });
     const out = svc.lockFile({ agent: 'cursor', file: 'b.ts' });
@@ -85,7 +85,7 @@ describe('feed + digest', () => {
     expect(svc.unlockFile({ agent: 'cursor', file: 'b.ts' })).not.toContain('NEW');
   });
   it('does not echo your own events and caps the digest', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.readFeed({ agent: 'cursor' });
     for (let i = 0; i < 14; i++) svc.postStatus({ agent: 'claude', action: 'INFO', file: '-', summary: `m${i}` });
     const out = svc.postStatus({ agent: 'cursor', action: 'INFO', file: '-', summary: 'mine' });
@@ -94,7 +94,7 @@ describe('feed + digest', () => {
     expect(out).not.toContain('cursor INFO');
   });
   it('read_feed shows latest N plus locks', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     expect(svc.readFeed({ agent: 'claude' })).toBe('FEED: empty\nLOCKS: none');
     svc.lockFile({ agent: 'claude', file: 'a.ts' });
     svc.postStatus({ agent: 'claude', action: 'MODIFIED', file: 'a.ts', summary: 'x' });
@@ -107,7 +107,7 @@ describe('feed + digest', () => {
 
 describe('ask + human', () => {
   it('directed questions reach only the target (and read_feed)', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.readFeed({ agent: 'claude' });
     svc.readFeed({ agent: 'gemini' });
     svc.askAgent({ from: 'cursor', to: 'Claude', question: 'Is role optional?' });
@@ -116,14 +116,14 @@ describe('ask + human', () => {
     expect(svc.readFeed({ agent: 'gemini' })).toContain('Is role optional');
   });
   it('replies carry reply_to; "all" reaches everyone', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     const id = svc.askAgent({ from: 'cursor', to: 'all', question: 'anyone on db?' });
     expect(id).toMatch(/^OK #1/);
     svc.askAgent({ from: 'claude', to: 'cursor', question: 'no', replyTo: 1 });
     expect(svc.readFeed({ agent: 'cursor' })).toContain('re#1');
   });
   it('human broadcast and @mention', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.readFeed({ agent: 'claude' });
     svc.readFeed({ agent: 'cursor' });
     svc.humanSend('@claude finish auth first');
@@ -138,7 +138,7 @@ describe('ask + human', () => {
 
 describe('state', () => {
   it('derives status from activity and locks; hides human', () => {
-    const { svc, clock } = memSynergy();
+    const { svc, clock } = memMasivaLabs();
     svc.humanSend('hi');
     svc.lockFile({ agent: 'claude', file: 'a.ts' });
     svc.readFeed({ agent: 'cursor' });
@@ -149,7 +149,7 @@ describe('state', () => {
     expect(svc.state().agents.map((a) => a.status)).toEqual(['offline', 'offline']);
   });
   it('prunes old events', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     const small = new (svc.constructor as any)(svc.db, { root: '/proj', maxEvents: 3 });
     for (let i = 0; i < 6; i++) small.postStatus({ agent: 'a', action: 'INFO', file: '-', summary: `m${i}` });
     small.prune();
@@ -157,7 +157,7 @@ describe('state', () => {
   });
 
   it('clears agents without removing human', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.humanSend('hello');
     svc.readFeed({ agent: 'claude' });
     svc.readFeed({ agent: 'cursor' });
@@ -169,7 +169,7 @@ describe('state', () => {
 
 describe('commands & approvals', () => {
   it('queues pending commands and supports deny, allow, always, and revoke', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.readFeed({ agent: 'claude' });
 
     // 1. Denied command does not reach target events
@@ -197,7 +197,7 @@ describe('commands & approvals', () => {
   });
 
   it('queues and completes Perplexity research requests', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     const req = svc.queueResearch({ from: 'codex', query: 'Check X brand trademark status' });
     expect(req.id).toBe(1);
     expect(svc.state().pendingResearch).toHaveLength(1);
@@ -208,7 +208,7 @@ describe('commands & approvals', () => {
   });
 
   it('edits and recalls human messages', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     const { id } = svc.humanSend('@claude old text');
     svc.editHumanMessage(id, '@cursor updated text');
     expect(svc.recentEvents().find((e) => e.id === id)).toMatchObject({ to_agent: 'cursor', text: 'updated text' });
@@ -218,7 +218,7 @@ describe('commands & approvals', () => {
   });
 
   it('supports per-agent pause/resume and recalling last human message', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.setAgentPaused('gemini', true);
     expect(svc.state().pausedAgents).toEqual(['gemini']);
     expect(svc.recentEvents().at(-1)).toMatchObject({ type: 'human', to_agent: 'gemini', text: 'PAUSE: stop editing and wait for the human.' });
@@ -232,7 +232,7 @@ describe('commands & approvals', () => {
   });
 
   it('creates, assigns, exposes in readFeed, and deletes custom roles', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     const custom = svc.createRole({ title: 'Test Uzmanı', description: 'Sadece test yazar', agent: 'cursor' });
     expect(svc.state().agents.some((a) => a.name === 'cursor')).toBe(false);
     expect(svc.readFeed({ agent: 'cursor' })).toContain('ROLE: Test Uzmanı — Sadece test yazar');
@@ -242,7 +242,7 @@ describe('commands & approvals', () => {
   });
 
   it('supports creating, switching, clearing, and deleting chats', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.humanSend('in main');
     const c2 = svc.createChat('Feature Branch');
     expect(svc.activeChatId()).toBe(c2.id);
@@ -257,7 +257,7 @@ describe('commands & approvals', () => {
   });
 
   it('archives, restores, and purges archived chats', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     const c2 = svc.createChat('Old Sprint');
     svc.humanSend('archived msg');
     svc.archiveChat(c2.id, true);
@@ -268,7 +268,7 @@ describe('commands & approvals', () => {
   });
 
   it('updates cleared_at on clearChat and deduplicates empty New Chat creation', () => {
-    const { svc, clock } = memSynergy();
+    const { svc, clock } = memMasivaLabs();
     clock.advance(100);
     const n1 = svc.createChat();
     const n2 = svc.createChat();
@@ -297,7 +297,7 @@ describe('commands & approvals', () => {
   });
 
   it('supports incognito 24h auto-expire, no-memory instruction, multi-@ slash commands, and auto-naming', () => {
-    const { svc, clock } = memSynergy();
+    const { svc, clock } = memMasivaLabs();
     const incog = svc.createChat({ incognito: true, participants: ['claude', 'gemini'] });
     expect(incog.incognito).toBe(1);
     expect(svc.readFeed({ agent: 'claude' })).toContain('INCOGNITO CHAT');
@@ -338,7 +338,7 @@ describe('commands & approvals', () => {
   });
 
   it('prunes unused empty New Chat drafts when switching to another chat', () => {
-    const { svc } = memSynergy();
+    const { svc } = memMasivaLabs();
     svc.humanSend('in main chat');
     const draft = svc.createChat();
     expect(draft.title).toBe('New Chat');
@@ -350,7 +350,7 @@ describe('commands & approvals', () => {
 
   it('manages workflow rules, info, 50-image cap, autopilot step, and launcher targets', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     saveWorkflowPatch(root, { rules: 'Keep functions tiny', info: 'Project notes', running: true });
     mutateWorkflowTask(root, 'add', { title: 'Audit login flow', agent: 'claude' });
     const b64 = Buffer.from('fakeimg').toString('base64');

@@ -8,27 +8,27 @@ import { createSkill } from '../core/customization';
 import { appendMemoryDecision, buildSharedContextPrompt, recordHandoff, setProjectGoal } from '../core/memory';
 import { queryPerplexityApi } from '../core/perplexity';
 import { ACTIONS } from '../core/protocol';
-import { APPROVAL_CATEGORIES, type Synergy } from '../core/service';
+import { APPROVAL_CATEGORIES, type MasivaLabs } from '../core/service';
 
 export interface McpOptions {
-  /** Used when a tool call omits agent_name (set via the SYNERGY_AGENT env var). */
+  /** Used when a tool call omits agent_name (set via the MASIVALABS_AGENT env var). */
   defaultAgent?: string;
   /** Expose experimental `claude/channel` capability (defaults to true unless MASIVA_CLAUDE_CHANNEL=0). */
   enableClaudeChannel?: boolean;
 }
 
 /**
- * Build the Synergy MCP server. Tool descriptions are deliberately tiny:
+ * Build the MasivaLabs MCP server. Tool descriptions are deliberately tiny:
  * they are loaded into every agent's context on every turn.
  */
-export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
+export function createMcpServer(svc: MasivaLabs, opts: McpOptions = {}) {
   const channelEnabled = opts.enableClaudeChannel ?? process.env.MASIVA_CLAUDE_CHANNEL !== '0';
   const server = channelEnabled
     ? new McpServer(
-        { name: 'synergy', version: pkg.version },
+        { name: 'masivalabs', version: pkg.version },
         { capabilities: { experimental: { [CLAUDE_CHANNEL_CAPABILITY]: {} } } },
       )
-    : new McpServer({ name: 'synergy', version: pkg.version });
+    : new McpServer({ name: 'masivalabs', version: pkg.version });
   const used = new Set<string>();
   const who = (name?: string) => {
     const a = normalizeAgent(name ?? opts.defaultAgent);
@@ -175,7 +175,7 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
   server.registerTool(
     'save_project_memory',
     {
-      description: 'Save a persistent project goal or decision into local .synergy/memory.json and context.md.',
+      description: 'Save a persistent project goal or decision into local .masivalabs/memory.json and context.md.',
       inputSchema: {
         goal: z.string().optional(),
         decision: z.string().optional(),

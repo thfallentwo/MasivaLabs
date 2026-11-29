@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Synergy } from '../core/service';
+import type { MasivaLabs } from '../core/service';
 
 const AUTH = `export interface User {
   id: string;
@@ -50,7 +50,7 @@ export const SEED: Record<string, string> = {
   'src/db/user.ts': USER,
   'src/bench.ts': BENCH,
   'package.json': '{\n  "name": "demo-app",\n  "version": "1.0.0"\n}\n',
-  'README.md': '# demo-app\n\nA tiny project used by the Synergy demo.\n',
+  'README.md': '# demo-app\n\nA tiny project used by the MasivaLabs demo.\n',
 };
 
 const TXT: Record<string, Record<string, string>> = {
@@ -80,7 +80,7 @@ export function seedProject(root: string): void {
   fs.rmSync(tests, { recursive: true, force: true });
 }
 
-export function resetStore(svc: Synergy): void {
+export function resetStore(svc: MasivaLabs): void {
   for (const t of ['events', 'agents', 'locks', 'snapshots', 'diffs', 'sqlite_sequence']) svc.db.exec(`DELETE FROM ${t}`);
 }
 
@@ -91,7 +91,7 @@ export interface DemoOptions {
 }
 
 /** Scripted multi-agent session that goes through the same service API real MCP tools use. */
-export async function runDemo(svc: Synergy, root: string, opts: DemoOptions = {}): Promise<void> {
+export async function runDemo(svc: MasivaLabs, root: string, opts: DemoOptions = {}): Promise<void> {
   const speed = opts.speed ?? 1;
   const sig = opts.signal;
   const sleep = (ms: number) =>

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCliArgs } from '../src/core/apiRunner';
 import { discoverRunningServer, serverInfoPath } from '../src/core/daemon';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
 import { findUiDir } from '../src/web/uiDir';
@@ -35,7 +35,7 @@ async function mcpPost(
 
 describe('HTTP MCP endpoint & CLI fixes (Görev 01)', () => {
   it('rejects unauthorized /mcp requests with 401', async () => {
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
     const base = srv.url.replace(/\/$/, '');
 
@@ -48,7 +48,7 @@ describe('HTTP MCP endpoint & CLI fixes (Görev 01)', () => {
 
   it('connects two agents to a single HTTP MCP server and shares feed + /api/health', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(path.join(root, '.synergy', 'synergy.db')), { root });
+    const svc = new MasivaLabs(openDb(path.join(root, '.masivalabs', 'masivalabs.db')), { root });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
     const base = srv.url.replace(/\/$/, '');
 

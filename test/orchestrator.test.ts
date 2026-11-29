@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readProjectMemory } from '../src/core/memory';
 import { runOrchestration, type UnifiedRunnerFn } from '../src/core/orchestrator';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { tmpRoot } from './helpers';
 
 describe('multi-agent orchestrator', () => {
   it('runs debate (2 rounds + synthesis + decision capture)', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     const calls: Array<{ agent: string; prompt: string }> = [];
 
     const mockRunner: UnifiedRunnerFn = async (_root, agent, prompt) => {
@@ -40,7 +40,7 @@ describe('multi-agent orchestrator', () => {
 
   it('runs code_review pipeline and optionally hands off to MCP IDE target', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     const modesSeen: Array<string | undefined> = [];
 
     const mockRunner: UnifiedRunnerFn = async (_root, agent, prompt, opts) => {
@@ -72,7 +72,7 @@ describe('multi-agent orchestrator', () => {
 
   it('runs relay sequentially passing previous agent output', async () => {
     const root = tmpRoot();
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     const mockRunner: UnifiedRunnerFn = async (_root, agent, prompt) => {
       if (agent === 'gemini') {
         expect(prompt).toContain('Step1 schema ready');

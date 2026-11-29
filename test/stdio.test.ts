@@ -1,7 +1,7 @@
 import { execSync, spawn } from 'node:child_process';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { tmpRoot } from './helpers';
 
@@ -15,7 +15,7 @@ describe('real stdio server', () => {
   it('keeps stdout pure JSON-RPC, logs to stderr, releases locks when stdin closes', async () => {
     const root = tmpRoot();
     const child = spawn('node', [CLI, 'serve', '--root', root], {
-      env: { ...process.env, SYNERGY_AGENT: 'claude' },
+      env: { ...process.env, MASIVALABS_AGENT: 'claude' },
     });
     let out = '';
     let err = '';
@@ -42,11 +42,11 @@ describe('real stdio server', () => {
 
     // every stdout line must be a JSON-RPC message
     for (const line of out.split('\n').filter(Boolean)) expect(JSON.parse(line).jsonrpc).toBe('2.0');
-    expect(err).toContain('[synergy] MCP server ready');
+    expect(err).toContain('[masivalabs] MCP server ready');
 
     child.stdin.end();
     expect(await exited).toBe(0);
-    const svc = new Synergy(openDb(path.join(root, '.synergy', 'synergy.db')), { root });
+    const svc = new MasivaLabs(openDb(path.join(root, '.masivalabs', 'masivalabs.db')), { root });
     expect(svc.state().locks).toHaveLength(0);
     expect(svc.recentEvents().map((e) => e.type)).toEqual(['lock', 'unlock']);
   });

@@ -17,7 +17,7 @@ export const API_KEY_PROVIDERS: ReadonlyArray<{ provider: string; label: string 
 ];
 
 function keysFile(root: string): string {
-  return path.join(root, '.synergy', 'api-keys.json');
+  return path.join(root, '.masivalabs', 'api-keys.json');
 }
 
 function readRawKeys(root: string): Record<string, string> {
@@ -51,7 +51,7 @@ export function apiKeyStatusList(root: string): ApiKeyEntry[] {
   });
 }
 
-/** Save or clear a provider API key inside `.synergy/api-keys.json`. */
+/** Save or clear a provider API key inside `.masivalabs/api-keys.json`. */
 export function saveProviderApiKey(root: string, providerRaw: string, apiKeyRaw: string): ApiKeyEntry[] {
   const provider = providerRaw.trim().toLowerCase();
   if (!API_KEY_PROVIDERS.some((p) => p.provider === provider)) {
@@ -185,16 +185,16 @@ export function discoverSkills(root: string): SkillInfo[] {
   return out;
 }
 
-function agoraHomeDir(): string {
-  return process.env.AGORA_HOME || path.join(os.homedir(), '.agora');
+function masivalabsHomeDir(): string {
+  return process.env.MASIVALABS_HOME || path.join(os.homedir(), '.masivalabs');
 }
 
 function prefsFilePath(): string {
-  return path.join(agoraHomeDir(), 'agent-prefs.json');
+  return path.join(masivalabsHomeDir(), 'agent-prefs.json');
 }
 
 function profileStatsPath(): string {
-  return path.join(agoraHomeDir(), 'profile-stats.json');
+  return path.join(masivalabsHomeDir(), 'profile-stats.json');
 }
 
 export function readProfileStats(): ProfileStats {
@@ -385,7 +385,7 @@ interface StoredExternalMcpEntry {
 }
 
 function externalMcpFile(root: string): string {
-  return path.join(root, '.synergy', 'mcp-servers.json');
+  return path.join(root, '.masivalabs', 'mcp-servers.json');
 }
 
 function readStoredExternalMcp(root: string): Record<string, StoredExternalMcpEntry> {
@@ -466,7 +466,7 @@ export function listExternalMcpServers(root: string): ExternalMcpServer[] {
   return out;
 }
 
-/** Save or update an external MCP server config in `.synergy/mcp-servers.json`. */
+/** Save or update an external MCP server config in `.masivalabs/mcp-servers.json`. */
 export function saveExternalMcpServer(
   root: string,
   input: {
@@ -531,7 +531,7 @@ export function toggleExternalMcpServer(root: string, idRaw: string, enabled: bo
   return listExternalMcpServers(root);
 }
 
-/** Remove an external MCP server configuration from `.synergy/mcp-servers.json`. */
+/** Remove an external MCP server configuration from `.masivalabs/mcp-servers.json`. */
 export function deleteExternalMcpServer(root: string, idRaw: string): ExternalMcpServer[] {
   const id = String(idRaw ?? '').trim().toLowerCase();
   const map = readStoredExternalMcp(root);

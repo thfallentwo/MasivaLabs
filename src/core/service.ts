@@ -50,7 +50,7 @@ const DEFAULT_ROLES: Array<[string, string]> = [
   ['Araştırmacı', 'Web, dokümantasyon ve kod tabanında araştırma yapıp ekip için kısa ve net teknik özet üretir.'],
 ];
 
-export interface SynergyOptions {
+export interface MasivaLabsOptions {
   root: string;
   clock?: () => number;
   lockTtlMs?: number;
@@ -83,13 +83,13 @@ type NewEvent = {
 };
 
 /** Transport-agnostic core: every MCP tool, CLI command and HTTP route goes through this class. */
-export class Synergy {
+export class MasivaLabs {
   readonly root: string;
   readonly lockTtlMs: number;
   private readonly clock: () => number;
   private readonly maxEvents: number;
 
-  constructor(readonly db: DB, opts: SynergyOptions) {
+  constructor(readonly db: DB, opts: MasivaLabsOptions) {
     this.root = opts.root;
     this.clock = opts.clock ?? Date.now;
     this.lockTtlMs = opts.lockTtlMs ?? 10 * 60_000;
@@ -501,13 +501,13 @@ export class Synergy {
         }
         let sourcesHead = '';
         try {
-          const idxFile = path.join(this.root, '.synergy', 'sources.json');
+          const idxFile = path.join(this.root, '.masivalabs', 'sources.json');
           if (fs.existsSync(idxFile)) {
             const arr = JSON.parse(fs.readFileSync(idxFile, 'utf8'));
             if (Array.isArray(arr) && arr.length) {
               const names = arr.map((s: any) => String(s?.name ?? '')).filter(Boolean).slice(0, 40);
               if (names.length) {
-                sourcesHead = `PROJECT SOURCES (.synergy/sources/): ${names.join(', ')} (shared project files/images — inspect anytime without asking user to re-upload)\n`;
+                sourcesHead = `PROJECT SOURCES (.masivalabs/sources/): ${names.join(', ')} (shared project files/images — inspect anytime without asking user to re-upload)\n`;
               }
             }
           }

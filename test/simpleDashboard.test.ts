@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
 import { findUiDir } from '../src/web/uiDir';
@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 async function boot() {
-  const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+  const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
   srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
   return { svc, srv, base: srv.url.replace(/\/$/, '') };
 }
@@ -41,8 +41,8 @@ describe('Görev 08 Sade Bugün dashboard', () => {
       expect(res.status).toBe(200);
       const html = await res.text();
 
-      expect(html).toContain(`<meta name="synergy-token" content="${srv.token}"`);
-      expect(html).not.toContain('__SYNERGY_TOKEN__');
+      expect(html).toContain(`<meta name="masivalabs-token" content="${srv.token}"`);
+      expect(html).not.toContain('__MASIVALABS_TOKEN__');
       expect(html).toContain('id="btn-full-view"');
       expect(html).toContain('href="/"');
       expect(html).toContain('id="btn-skip-splash"');

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { listProjectFiles } from '../src/core/tree';
 import { makeClock, tmpRoot } from './helpers';
@@ -9,7 +9,7 @@ import { makeClock, tmpRoot } from './helpers';
 function setup() {
   const root = tmpRoot();
   const clock = makeClock();
-  const svc = new Synergy(openDb(':memory:'), { root, clock });
+  const svc = new MasivaLabs(openDb(':memory:'), { root, clock });
   const write = (f: string, t: string) => {
     fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
     fs.writeFileSync(path.join(root, f), t);

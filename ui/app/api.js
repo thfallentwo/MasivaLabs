@@ -1,6 +1,6 @@
 function tokenHeader() {
-  const token = document.querySelector('meta[name="synergy-token"]')?.getAttribute('content') || '';
-  return { 'X-Synergy-Token': token };
+  const token = document.querySelector('meta[name="masivalabs-token"]')?.getAttribute('content') || '';
+  return { 'X-MasivaLabs-Token': token };
 }
 
 export async function apiGet(path) {

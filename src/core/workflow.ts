@@ -4,7 +4,7 @@ import path from 'node:path';
 import { MCP_IDE_AGENTS, normalizeAgent } from './agents';
 import { runAgentUnified, type UnifiedRunResult } from './apiRunner';
 import { buildSharedContextPrompt } from './memory';
-import type { Synergy } from './service';
+import type { MasivaLabs } from './service';
 
 export interface WorkflowTask {
   id: string;
@@ -37,7 +37,7 @@ export const MAX_WORKFLOW_FILES = 25;
 export const MAX_WORKFLOW_FILE_BYTES = 15_000_000;
 
 function wfPath(root: string): string {
-  return path.join(root, '.synergy', 'workflow.json');
+  return path.join(root, '.masivalabs', 'workflow.json');
 }
 
 function emptyWorkflow(): WorkflowState {
@@ -103,7 +103,7 @@ export function mutateWorkflowTask(
   return writeWorkflow(root, wf);
 }
 
-/** Store a workflow image (max 50) or large attachment inside `.synergy/workflow-files/`. */
+/** Store a workflow image (max 50) or large attachment inside `.masivalabs/workflow-files/`. */
 export function addWorkflowAttachment(
   root: string,
   input: { name: string; kind: 'image' | 'file'; dataBase64: string },
@@ -123,7 +123,7 @@ export function addWorkflowAttachment(
 
   const safeName = path.basename(input.name || 'file').replace(/[<>:"/\\|?*]/g, '_');
   const storedName = `${crypto.randomUUID().slice(0, 6)}_${safeName}`;
-  const relPath = path.posix.join('.synergy', 'workflow-files', storedName);
+  const relPath = path.posix.join('.masivalabs', 'workflow-files', storedName);
   const absPath = path.join(root, relPath);
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
   fs.writeFileSync(absPath, buf);
@@ -136,7 +136,7 @@ let autopilotBusy = false;
 
 /** Execute one pending workflow task when autopilot `running` is enabled. */
 export async function stepWorkflowAutopilot(
-  svc: Synergy,
+  svc: MasivaLabs,
   runnerFn: (
     root: string,
     agent: string,

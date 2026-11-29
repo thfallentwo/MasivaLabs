@@ -3,7 +3,7 @@ import path from 'node:path';
 import { hasAgentApiKey, hasReadyAgentCli, runAgentUnified } from './apiRunner';
 
 const PROTECTED_REGEX =
-  /```[\s\S]*?```|`[^`]+`|https?:\/\/\S+|(?:^|\s)(?:@[a-zA-Z0-9_-]+|\/[a-zA-Z0-9_-]+)|\b(?:[\w.-]+\/)*[\w.-]+\.(?:ts|tsx|js|jsx|py|lua|luau|json|md|html|css|sql|yml|yaml)\b|\b(?:API|MCP|SDK|SQL|SQLite|CSS|HTML|DOM|JSON|SSE|HTTP|HTTPS|URL|URI|UUID|React|Node|TypeScript|JavaScript|GitHub|DeepSeek|Gemini|Claude|Antigravity|Codex|Nemotron|Perplexity|Copilot|Grok|Kimi|Canvas|Agora|Masiva|UI|UX|CLI|IDE)\b/g;
+  /```[\s\S]*?```|`[^`]+`|https?:\/\/\S+|(?:^|\s)(?:@[a-zA-Z0-9_-]+|\/[a-zA-Z0-9_-]+)|\b(?:[\w.-]+\/)*[\w.-]+\.(?:ts|tsx|js|jsx|py|lua|luau|json|md|html|css|sql|yml|yaml)\b|\b(?:API|MCP|SDK|SQL|SQLite|CSS|HTML|DOM|JSON|SSE|HTTP|HTTPS|URL|URI|UUID|React|Node|TypeScript|JavaScript|GitHub|DeepSeek|Gemini|Claude|Antigravity|Codex|Nemotron|Perplexity|Copilot|Grok|Kimi|Canvas|MasivaLabs|Masiva|UI|UX|CLI|IDE)\b/g;
 
 function extractProtected(text: string): { masked: string; tokens: string[] } {
   const tokens: string[] = [];
@@ -12,18 +12,18 @@ function extractProtected(text: string): { masked: string; tokens: string[] } {
     const core = lead ? match.slice(1) : match;
     const idx = tokens.length;
     tokens.push(core);
-    return `${lead}__AGORA_T${idx}__`;
+    return `${lead}__MASIVALABS_T${idx}__`;
   });
   return { masked, tokens };
 }
 
 function restoreProtected(text: string, tokens: string[]): string {
-  return text.replace(/__AGORA_T(\d+)__/g, (_m, i) => tokens[Number(i)] ?? '');
+  return text.replace(/__MASIVALABS_T(\d+)__/g, (_m, i) => tokens[Number(i)] ?? '');
 }
 
 function readStoredApiKey(root: string, provider: string): string {
   try {
-    const file = path.join(root, '.synergy', 'api-keys.json');
+    const file = path.join(root, '.masivalabs', 'api-keys.json');
     if (!fs.existsSync(file)) return '';
     const obj = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>;
     return (obj[provider] ?? '').trim();
@@ -50,11 +50,11 @@ export async function translatePrompt(
 
   const { masked, tokens } = extractProtected(text);
 
-  if (!masked.replace(/__AGORA_T\d+__/g, '').trim()) {
+  if (!masked.replace(/__MASIVALABS_T\d+__/g, '').trim()) {
     return { translated: text, provider: 'noop' };
   }
 
-  const sysPrompt = `Translate the user's text to language "${targetLang}". Keep every __AGORA_T<n>__ placeholder exact and unchanged. Output ONLY the translated text.`;
+  const sysPrompt = `Translate the user's text to language "${targetLang}". Keep every __MASIVALABS_T<n>__ placeholder exact and unchanged. Output ONLY the translated text.`;
 
   const chosenAgent = (opts?.agent ?? '').trim().toLowerCase();
   if (

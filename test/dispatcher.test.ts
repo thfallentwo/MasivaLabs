@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCliArgs, detectInteractivePrompt } from '../src/core/apiRunner';
 import { DispatcherGuard, resolveDeliveryMode } from '../src/core/dispatcher';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
 import { findUiDir } from '../src/web/uiDir';
@@ -123,7 +123,7 @@ describe('Görev 05 dispatcher & safety bounds', () => {
   });
 
   it('exposes /api/dispatcher/status, /api/dispatcher/pause and agent deliveryMode in /api/state', async () => {
-    const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
     svc.postStatus({ agent: 'cursor', action: 'MODIFIED', file: 'a.ts', summary: 'working' });
     srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40 });
     const base = srv.url.replace(/\/$/, '');
@@ -137,7 +137,7 @@ describe('Görev 05 dispatcher & safety bounds', () => {
 
     const pauseRes = await fetch(`${base}/api/dispatcher/pause`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Synergy-Token': srv.token },
+      headers: { 'Content-Type': 'application/json', 'X-MasivaLabs-Token': srv.token },
       body: JSON.stringify({ paused: true }),
     });
     expect(pauseRes.status).toBe(200);

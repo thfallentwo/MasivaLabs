@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildClaudeChannelSetup } from './claudeChannel';
-import { SYNERGY_DIR } from './paths';
+import { MASIVALABS_DIR } from './paths';
 import { syncAgentRuleFiles } from './rulesHelper';
 
 export interface DetectedAgent {
@@ -39,11 +39,11 @@ function hasCliBinary(bin: string): boolean {
   }
 }
 
-function configHasSynergy(filePath: string): boolean {
+function configHasMasivaLabs(filePath: string): boolean {
   try {
     if (!fs.existsSync(filePath)) return false;
     const raw = fs.readFileSync(filePath, 'utf8');
-    return /\b(synergy|masivalabs)\b/i.test(raw);
+    return /\b(masivalabs|masivalabs)\b/i.test(raw);
   } catch {
     return false;
   }
@@ -61,7 +61,7 @@ function normalizeConnectAgent(raw: string): 'cursor' | 'gemini' | 'antigravity'
   );
 }
 
-/** Detect locally installed coding agents/IDEs and whether they already point to Masiva Labs (`synergy`). */
+/** Detect locally installed coding agents/IDEs and whether they already point to Masiva Labs (`masivalabs`). */
 export function detectLocalAgents(root: string, opts?: { homeDir?: string }): DetectedAgent[] {
   const resolvedRoot = path.resolve(root);
   const home = opts?.homeDir || os.homedir();
@@ -69,14 +69,14 @@ export function detectLocalAgents(root: string, opts?: { homeDir?: string }): De
 
   const claudeProjectCfg = path.join(resolvedRoot, '.mcp.json');
   const claudeHomeCfg = path.join(home, '.claude.json');
-  const claudeConnected = configHasSynergy(claudeProjectCfg) || configHasSynergy(claudeHomeCfg);
+  const claudeConnected = configHasMasivaLabs(claudeProjectCfg) || configHasMasivaLabs(claudeHomeCfg);
   const claudeInstalled =
     fs.existsSync(claudeProjectCfg) ||
     fs.existsSync(claudeHomeCfg) ||
     fs.existsSync(path.join(home, '.claude')) ||
     hasCliBinary('claude');
   const claudeConfigPath =
-    !fs.existsSync(claudeProjectCfg) && configHasSynergy(claudeHomeCfg) ? claudeHomeCfg : claudeProjectCfg;
+    !fs.existsSync(claudeProjectCfg) && configHasMasivaLabs(claudeHomeCfg) ? claudeHomeCfg : claudeProjectCfg;
 
   const cursorCfg = path.join(resolvedRoot, '.cursor', 'mcp.json');
   const cursorInstalled =
@@ -110,33 +110,33 @@ export function detectLocalAgents(root: string, opts?: { homeDir?: string }): De
       id: 'cursor',
       display: 'Cursor',
       installed: cursorInstalled,
-      connected: configHasSynergy(cursorCfg),
+      connected: configHasMasivaLabs(cursorCfg),
       configPath: cursorCfg,
-      hint: 'Proje kökündeki .cursor/mcp.json dosyasına synergy MCP sunucusunu ekler.',
+      hint: 'Proje kökündeki .cursor/mcp.json dosyasına masivalabs MCP sunucusunu ekler.',
     },
     {
       id: 'codex',
       display: 'Codex CLI',
       installed: codexInstalled,
-      connected: configHasSynergy(codexCfg),
+      connected: configHasMasivaLabs(codexCfg),
       configPath: codexCfg,
-      hint: '~/.codex/config.toml içine [mcp_servers.synergy] bloğunu güvenli şekilde ekler.',
+      hint: '~/.codex/config.toml içine [mcp_servers.masivalabs] bloğunu güvenli şekilde ekler.',
     },
     {
       id: 'gemini',
       display: 'Gemini CLI',
       installed: geminiInstalled,
-      connected: configHasSynergy(geminiCfg),
+      connected: configHasMasivaLabs(geminiCfg),
       configPath: geminiCfg,
-      hint: '~/.gemini/settings.json içine synergy MCP sunucusunu ekler.',
+      hint: '~/.gemini/settings.json içine masivalabs MCP sunucusunu ekler.',
     },
     {
       id: 'antigravity',
       display: 'Antigravity',
       installed: agyInstalled,
-      connected: configHasSynergy(agyCfg),
+      connected: configHasMasivaLabs(agyCfg),
       configPath: agyCfg,
-      hint: '~/.gemini/antigravity/mcp_config.json içine synergy MCP sunucusunu ekler.',
+      hint: '~/.gemini/antigravity/mcp_config.json içine masivalabs MCP sunucusunu ekler.',
     },
     {
       id: 'ollama',
@@ -170,10 +170,10 @@ function writeMergedJsonMcpConfig(configPath: string, root: string, agent: strin
       : {};
   current.mcpServers = {
     ...prevServers,
-    synergy: {
+    masivalabs: {
       command: 'npx',
       args: ['-y', 'masivalabs', 'serve', '--root', root],
-      env: { SYNERGY_AGENT: agent },
+      env: { MASIVALABS_AGENT: agent },
     },
   };
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -182,13 +182,13 @@ function writeMergedJsonMcpConfig(configPath: string, root: string, agent: strin
 
 function appendCodexTomlConfig(configPath: string, root: string): void {
   const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
-  if (/^\[mcp_servers\.synergy\]\s*$/m.test(existing)) return;
+  if (/^\[mcp_servers\.masivalabs\]\s*$/m.test(existing)) return;
   const escapedRoot = root.replace(/\\/g, '\\\\');
   const block = [
-    '[mcp_servers.synergy]',
+    '[mcp_servers.masivalabs]',
     'command = "npx"',
     `args = ["-y", "masivalabs", "serve", "--root", "${escapedRoot}"]`,
-    'env = { SYNERGY_AGENT = "codex" }',
+    'env = { MASIVALABS_AGENT = "codex" }',
     'startup_timeout_sec = 60',
   ].join('\n');
   const sep = !existing ? '' : existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n';
@@ -230,8 +230,8 @@ export function connectAgent(
     appendCodexTomlConfig(configPath, resolvedRoot);
   }
 
-  if (!fs.existsSync(path.join(resolvedRoot, SYNERGY_DIR))) {
-    const initNote = `Proje kökünde ${SYNERGY_DIR}/ henüz yok; "npx masivalabs" ile başlatın.`;
+  if (!fs.existsSync(path.join(resolvedRoot, MASIVALABS_DIR))) {
+    const initNote = `Proje kökünde ${MASIVALABS_DIR}/ henüz yok; "npx masivalabs" ile başlatın.`;
     hint = hint ? `${hint} | ${initNote}` : initNote;
   }
 

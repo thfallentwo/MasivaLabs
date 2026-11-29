@@ -89,7 +89,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
       id: 'server',
       title: 'Yerel Sunucu ve Port',
       status: 'fail',
-      message: `Sunucu kayıt dosyası (.synergy/server.json) var ancak sunucu yanıt vermiyor (port ${rawInfo.port}, PID ${rawInfo.pid}).`,
+      message: `Sunucu kayıt dosyası (.masivalabs/server.json) var ancak sunucu yanıt vermiyor (port ${rawInfo.port}, PID ${rawInfo.pid}).`,
       suggestion: 'npx masivalabs ui komutuyla yerel sunucuyu yeniden başlatın.',
       details: { port: rawInfo.port, pid: rawInfo.pid },
     });
@@ -217,7 +217,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   if (fs.existsSync(codexCfgPath)) {
     try {
       const toml = fs.readFileSync(codexCfgPath, 'utf8');
-      if (/\b(synergy|masivalabs)\b/i.test(toml)) {
+      if (/\b(masivalabs|masivalabs)\b/i.test(toml)) {
         const m = /startup_timeout_sec\s*=\s*(\d+)/.exec(toml);
         const sec = m ? Number(m[1]) : 10;
         if (!m || sec < 30) {
@@ -252,13 +252,13 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   }
 
   // 4. Rule files check
-  const rulesPath = path.join(root, 'SYNERGY_RULES.md');
+  const rulesPath = path.join(root, 'MASIVALABS_RULES.md');
   if (!fs.existsSync(rulesPath)) {
     checks.push({
       id: 'rules',
       title: 'Kural Dosyaları',
       status: 'fail',
-      message: 'Proje kökünde SYNERGY_RULES.md kural dosyası eksik.',
+      message: 'Proje kökünde MASIVALABS_RULES.md kural dosyası eksik.',
       suggestion: 'npx masivalabs init --link-rules çalıştırın.',
     });
   } else {
@@ -267,7 +267,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
       const abs = path.join(root, f);
       if (fs.existsSync(abs)) {
         const content = fs.readFileSync(abs, 'utf8');
-        if (!content.includes('SYNERGY_RULES.md')) missingLinks.push(f);
+        if (!content.includes('MASIVALABS_RULES.md')) missingLinks.push(f);
       }
     }
     if (missingLinks.length > 0) {
@@ -275,7 +275,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
         id: 'rules',
         title: 'Kural Dosyaları',
         status: 'warn',
-        message: `SYNERGY_RULES.md mevcut ancak şu ajan kural dosyalarında referans eksik: ${missingLinks.join(', ')}.`,
+        message: `MASIVALABS_RULES.md mevcut ancak şu ajan kural dosyalarında referans eksik: ${missingLinks.join(', ')}.`,
         suggestion: 'npx masivalabs init --link-rules çalıştırın.',
         details: { missingLinks },
       });
@@ -284,7 +284,7 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
         id: 'rules',
         title: 'Kural Dosyaları',
         status: 'ok',
-        message: 'Kural dosyaları hazır (SYNERGY_RULES.md mevcut ve bağlı).',
+        message: 'Kural dosyaları hazır (MASIVALABS_RULES.md mevcut ve bağlı).',
       });
     }
   }

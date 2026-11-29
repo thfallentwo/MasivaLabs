@@ -62,8 +62,8 @@ import { openAgentTarget } from '../core/launcher';
 import { LiveObserver } from '../core/liveObserver';
 import { dbPath, normalizeFile } from '../core/paths';
 import { perplexityKeyStatus, queryPerplexityApi, readPerplexityKey, savePerplexityKey } from '../core/perplexity';
-import { Synergy } from '../core/service';
-import { syncSynergyMarkdown, synergyMdPath } from '../core/sharedMemoryDoc';
+import { MasivaLabs } from '../core/service';
+import { syncMasivaLabsMarkdown, masivalabsMdPath } from '../core/sharedMemoryDoc';
 import { openDb } from '../core/store';
 import { translatePrompt } from '../core/translate';
 import { listProjectFiles } from '../core/tree';
@@ -175,7 +175,7 @@ function handleUploadImage(root: string, dataUrl: string): string {
   const ext = m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase();
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 5_000_000) throw new Error('image too large (max 5MB)');
-  const dir = path.join(root, '.synergy', 'uploads');
+  const dir = path.join(root, '.masivalabs', 'uploads');
   fs.mkdirSync(dir, { recursive: true });
   const name = `${crypto.randomUUID()}.${ext}`;
   fs.writeFileSync(path.join(dir, name), buf);
@@ -186,7 +186,7 @@ function resolveUploadedImagePath(root: string, imageUrl?: string | null): strin
   if (!imageUrl || !imageUrl.startsWith('/uploads/')) return null;
   const base = path.basename(imageUrl);
   if (!base || base === '.' || base === '..') return null;
-  const abs = path.join(root, '.synergy', 'uploads', base);
+  const abs = path.join(root, '.masivalabs', 'uploads', base);
   try {
     return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : null;
   } catch {
@@ -196,7 +196,7 @@ function resolveUploadedImagePath(root: string, imageUrl?: string | null): strin
 
 function handleUploadBundle(root: string, rawFiles: unknown[]) {
   const id = crypto.randomUUID().slice(0, 8);
-  const bundleRel = path.posix.join('.synergy', 'uploads', 'bundles', id);
+  const bundleRel = path.posix.join('.masivalabs', 'uploads', 'bundles', id);
   const bundleAbs = path.join(root, bundleRel);
   fs.mkdirSync(bundleAbs, { recursive: true });
   const names: string[] = [];
@@ -222,25 +222,25 @@ function handleUploadBundle(root: string, rawFiles: unknown[]) {
  * Local dashboard server: static UI modules, JSON API, and SSE state stream.
  * Bound strictly to 127.0.0.1 with Host header allow-list and per-run CSRF token.
  */
-export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiServer> {
+export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<UiServer> {
   let activeSvc = svc;
   let projectRev = 0;
   let lastBridgedEventId = svc.maxId();
-  let lastSynergyMdEventId = -1;
-  const syncSynergyMdIfNeeded = (force = false) => {
+  let lastMasivaLabsMdEventId = -1;
+  const syncMasivaLabsMdIfNeeded = (force = false) => {
     if (!force && activeSvc.db.name === ':memory:') return;
     const maxNow = activeSvc.maxId();
-    if (!force && maxNow === lastSynergyMdEventId) return;
+    if (!force && maxNow === lastMasivaLabsMdEventId) return;
     try {
-      syncSynergyMarkdown(activeSvc);
-      lastSynergyMdEventId = maxNow;
+      syncMasivaLabsMarkdown(activeSvc);
+      lastMasivaLabsMdEventId = maxNow;
     } catch {
       /* ignore non-fatal doc sync errors */
     }
   };
   const shouldObserve = opts.observe ?? svc.db.name !== ':memory:';
   const isIsolated = opts.projectsFile !== undefined || svc.db.name === ':memory:' || opts.observe === false;
-  const projFilePath = opts.projectsFile ?? (isIsolated ? path.join(svc.root, '.synergy', 'test-projects.json') : defaultProjectsFilePath());
+  const projFilePath = opts.projectsFile ?? (isIsolated ? path.join(svc.root, '.masivalabs', 'test-projects.json') : defaultProjectsFilePath());
   const stripTempProjects = !isIsolated;
   const observer = shouldObserve ? new LiveObserver() : null;
   let lastObsPoll = 0;
@@ -299,7 +299,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     const all = readProjects(projFilePath, activeSvc.root, stripTempProjects);
     const hit = all.find((p) => samePath(p.dir, activeSvc.root));
     const rawName = hit?.name || path.basename(activeSvc.root);
-    const displayName = rawName.toLowerCase() === 'synergy' ? 'Masiva Labs' : rawName;
+    const displayName = rawName.toLowerCase() === 'masivalabs' ? 'Masiva Labs' : rawName;
     return hit ? { ...hit, name: displayName } : { name: displayName, dir: activeSvc.root, emoji: '🚀', color: '#ff8a3d' };
   };
 
@@ -470,7 +470,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
 
   const tick = () => {
     bridgeAgentAsks();
-    syncSynergyMdIfNeeded();
+    syncMasivaLabsMdIfNeeded();
     if (clients.size === 0) return;
     try {
       if (activeSvc.hasExpiredLocks()) activeSvc.sweepLocks();
@@ -519,11 +519,11 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
   async function handleGet(p: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse) {
     if (p === '/' || p === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return void res.end(indexTpl.replace('__SYNERGY_TOKEN__', token));
+      return void res.end(indexTpl.replace('__MASIVALABS_TOKEN__', token));
     }
     if ((p === '/simple' || p === '/today') && simpleTpl) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return void res.end(simpleTpl.replace('__SYNERGY_TOKEN__', token));
+      return void res.end(simpleTpl.replace('__MASIVALABS_TOKEN__', token));
     }
     if (tryServeStaticAsset(p, res, opts.uiDir, activeSvc.root)) return;
     if (p === '/api/health') {
@@ -586,12 +586,12 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/api/constitution') return json(res, 200, getConstitutionSnapshot(activeSvc.root));
     if (p === '/api/doctor') return json(res, 200, await runDoctor({ root: activeSvc.root }));
     if (p === '/api/connect/agents') return json(res, 200, { agents: detectLocalAgents(activeSvc.root) });
-    if (p === '/api/synergy-md') {
-      const info = syncSynergyMarkdown(activeSvc);
+    if (p === '/api/masivalabs-md') {
+      const info = syncMasivaLabsMarkdown(activeSvc);
       return json(res, 200, {
-        path: 'Synergy.md',
+        path: 'MasivaLabs.md',
         archiveFiles: info.archiveFiles,
-        content: fs.readFileSync(synergyMdPath(activeSvc.root), 'utf8'),
+        content: fs.readFileSync(masivalabsMdPath(activeSvc.root), 'utf8'),
       });
     }
     if (p === '/api/memory') {
@@ -611,7 +611,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       const entry = (ag: string) => ({
         command: 'npx',
         args: ['-y', 'masivalabs', 'serve', '--root', root],
-        env: { SYNERGY_AGENT: ag },
+        env: { MASIVALABS_AGENT: ag },
       });
       const claudeDesktopConfigPath =
         process.platform === 'win32'
@@ -622,17 +622,17 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
 
       return json(res, 200, {
         root,
-        antigravity: { configPath: '~/.gemini/antigravity/mcp_config.json', json: { mcpServers: { synergy: entry('antigravity') } } },
-        cursor: { configPath: '.cursor/mcp.json', json: { mcpServers: { synergy: entry('cursor') } } },
+        antigravity: { configPath: '~/.gemini/antigravity/mcp_config.json', json: { mcpServers: { masivalabs: entry('antigravity') } } },
+        cursor: { configPath: '.cursor/mcp.json', json: { mcpServers: { masivalabs: entry('cursor') } } },
         claudeDesktop: {
           configPath: claudeDesktopConfigPath,
-          json: { mcpServers: { synergy: entry('claude') } },
+          json: { mcpServers: { masivalabs: entry('claude') } },
         },
         claudeCode: buildClaudeChannelSetup(root),
-        gemini: { configPath: '~/.gemini/settings.json', json: { mcpServers: { synergy: entry('gemini') } } },
+        gemini: { configPath: '~/.gemini/settings.json', json: { mcpServers: { masivalabs: entry('gemini') } } },
         codex: {
           configPath: '~/.codex/config.toml',
-          toml: `[mcp_servers.synergy]\ncommand = "npx"\nargs = ["-y", "masivalabs", "serve", "--root", "${root.replace(/\\/g, '\\\\')}"]\nenv = { SYNERGY_AGENT = "codex" }`,
+          toml: `[mcp_servers.masivalabs]\ncommand = "npx"\nargs = ["-y", "masivalabs", "serve", "--root", "${root.replace(/\\/g, '\\\\')}"]\nenv = { MASIVALABS_AGENT = "codex" }`,
         },
       });
     }
@@ -691,7 +691,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     }
     const prefs = readAgentPrefs();
     const srcList = readProjectSources(activeSvc.root).map((s) => s.name);
-    const srcNote = srcList.length ? ` Available project sources in .synergy/sources/: ${srcList.join(', ')}.` : '';
+    const srcNote = srcList.length ? ` Available project sources in .masivalabs/sources/: ${srcList.join(', ')}.` : '';
     const sharedCtx = [buildSharedContextPrompt(activeSvc, { includeDiff: false, maxEvents: 8 }), buildLiveContextNote()]
       .filter(Boolean)
       .join('\n\n');
@@ -915,7 +915,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       }
       const emoji = String(body.emoji ?? '🚀').slice(0, 8) || '🚀';
       const color = /^#[0-9a-fA-F]{6}$/.test(String(body.color ?? '')) ? String(body.color) : '#ff8a3d';
-      activeSvc = new Synergy(openDb(dbPath(target)), { root: target });
+      activeSvc = new MasivaLabs(openDb(dbPath(target)), { root: target });
       lastBridgedEventId = activeSvc.maxId();
       projectRev++;
       usageCache = { key: '', data: { resetInMs: 0, items: [] } };
@@ -936,7 +936,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         emoji: String(body.emoji ?? '').trim() || existing?.emoji || '🚀',
         color: /^#[0-9a-fA-F]{6}$/.test(String(body.color ?? '')) ? String(body.color) : existing?.color || '#ff8a3d',
       };
-      activeSvc = new Synergy(openDb(dbPath(resolved)), { root: resolved });
+      activeSvc = new MasivaLabs(openDb(dbPath(resolved)), { root: resolved });
       lastBridgedEventId = activeSvc.maxId();
       projectRev++;
       usageCache = { key: '', data: { resetInMs: 0, items: [] } };
@@ -964,7 +964,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       if (archived && samePath(resolved, activeSvc.root)) {
         const candidate = list.find((pr) => !pr.archived && fs.existsSync(pr.dir) && fs.statSync(pr.dir).isDirectory());
         if (candidate) {
-          activeSvc = new Synergy(openDb(dbPath(candidate.dir)), { root: candidate.dir });
+          activeSvc = new MasivaLabs(openDb(dbPath(candidate.dir)), { root: candidate.dir });
           lastBridgedEventId = activeSvc.maxId();
           usageCache = { key: '', data: { resetInMs: 0, items: [] } };
           nextProj = candidate;
@@ -1081,10 +1081,10 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       const prevServers = cur.mcpServers && typeof cur.mcpServers === 'object' ? cur.mcpServers : {};
       cur.mcpServers = {
         ...prevServers,
-        synergy: {
+        masivalabs: {
           command: 'npx',
           args: ['-y', 'masivalabs', 'serve', '--root', activeSvc.root],
-          env: { SYNERGY_AGENT: agentKey },
+          env: { MASIVALABS_AGENT: agentKey },
         },
       };
       fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -1215,7 +1215,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     }
     if (p === '/api/constitution/vision') {
       saveVision(activeSvc.root, String(body.content ?? ''));
-      syncSynergyMdIfNeeded(true);
+      syncMasivaLabsMdIfNeeded(true);
       scheduleTick();
       return json(res, 200, getConstitutionSnapshot(activeSvc.root));
     }
@@ -1227,7 +1227,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         approvedBy: body.approvedBy ? String(body.approvedBy) : 'human',
       });
       activeSvc.postNotice('human', `[DECISION_APPROVED #${rec.id}] ${rec.summary} — ${rec.rationale}`);
-      syncSynergyMdIfNeeded(true);
+      syncMasivaLabsMdIfNeeded(true);
       scheduleTick();
       return json(res, 200, { decision: rec, constitution: getConstitutionSnapshot(activeSvc.root) });
     }
@@ -1243,7 +1243,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         );
         const tag = rec.status === 'approved' ? 'DECISION_APPROVED' : 'DECISION_REJECTED';
         activeSvc.postNotice('human', `[${tag} #${rec.id}] ${rec.summary} — ${rec.rationale}`);
-        syncSynergyMdIfNeeded(true);
+        syncMasivaLabsMdIfNeeded(true);
         scheduleTick();
         return json(res, 200, { decision: rec, constitution: getConstitutionSnapshot(activeSvc.root) });
       } catch (e) {
@@ -1348,13 +1348,13 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     const authHdr = String(req.headers.authorization ?? '');
     const bearer = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
     const suppliedToken =
-      bearer || String(req.headers['x-masiva-token'] ?? req.headers['x-synergy-token'] ?? '').trim();
+      bearer || String(req.headers['x-masiva-token'] ?? req.headers['x-masivalabs-token'] ?? '').trim();
     if (!suppliedToken || suppliedToken !== token) {
       return json(res, 401, { error: 'unauthorized' });
     }
 
     const rawAgent = String(
-      req.headers['x-masiva-agent'] ?? req.headers['x-synergy-agent'] ?? url.searchParams.get('agent') ?? 'mcp-client',
+      req.headers['x-masiva-agent'] ?? req.headers['x-masivalabs-agent'] ?? url.searchParams.get('agent') ?? 'mcp-client',
     );
     const agent = normalizeAgent(rawAgent);
     const now = Date.now();
@@ -1408,7 +1408,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       if (req.method === 'POST') {
         const origin = req.headers.origin;
         if (origin && origin !== `http://${req.headers.host}`) return json(res, 403, { error: 'bad origin' });
-        if (req.headers['x-synergy-token'] !== token) return json(res, 403, { error: 'bad token' });
+        if (req.headers['x-masivalabs-token'] !== token) return json(res, 403, { error: 'bad token' });
         res.on('finish', () => {
           if (res.statusCode >= 200 && res.statusCode < 300) scheduleTick();
         });
@@ -1457,7 +1457,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
   }
 
   const timer = setInterval(tick, opts.pollMs ?? 400);
-  syncSynergyMdIfNeeded();
+  syncMasivaLabsMdIfNeeded();
   const wfTimer = setInterval(() => { stepWorkflowAutopilot(activeSvc).catch(() => {}); }, 8_000);
   const heartbeat = setInterval(() => { for (const c of clients) c.res.write(': hb\n\n'); }, 15_000);
   timer.unref();

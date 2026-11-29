@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { startUiServer, type UiServer } from '../src/web/httpServer';
 import { findUiDir } from '../src/web/uiDir';
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function boot() {
-  const svc = new Synergy(openDb(':memory:'), { root: tmpRoot() });
+  const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
   srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40 });
   return { svc, srv, base: srv.url.replace(/\/$/, '') };
 }
@@ -61,7 +61,7 @@ describe('dashboard server', () => {
     const { base, srv } = await boot();
     const html = await (await fetch(base + '/')).text();
     expect(html).toContain(srv.token);
-    expect(html).not.toContain('__SYNERGY_TOKEN__');
+    expect(html).not.toContain('__MASIVALABS_TOKEN__');
     const png = await fetch(base + '/icons/claude-code.png');
     expect(png.headers.get('content-type')).toBe('image/png');
     expect((await fetch(base + '/icons/llama.png')).status).toBe(200);
@@ -81,18 +81,18 @@ describe('dashboard server', () => {
   it('requires the token (and a sane Origin) for writes', async () => {
     const { base, srv, svc } = await boot();
     expect((await postJson(base, '/api/message', { text: 'hi' })).status).toBe(403);
-    expect((await postJson(base, '/api/message', { text: 'hi' }, { 'X-Synergy-Token': 'wrong' })).status).toBe(403);
-    expect((await postJson(base, '/api/message', { text: 'hi' }, { 'X-Synergy-Token': srv.token, Origin: 'http://evil.example' })).status).toBe(403);
-    const ok = await postJson(base, '/api/message', { text: '@claude hello' }, { 'X-Synergy-Token': srv.token });
+    expect((await postJson(base, '/api/message', { text: 'hi' }, { 'X-MasivaLabs-Token': 'wrong' })).status).toBe(403);
+    expect((await postJson(base, '/api/message', { text: 'hi' }, { 'X-MasivaLabs-Token': srv.token, Origin: 'http://evil.example' })).status).toBe(403);
+    const ok = await postJson(base, '/api/message', { text: '@claude hello' }, { 'X-MasivaLabs-Token': srv.token });
     expect(ok.status).toBe(200);
     expect(svc.recentEvents().at(-1)).toMatchObject({ type: 'human', to_agent: 'claude', text: 'hello' });
-    expect((await postJson(base, '/api/message', { text: '  ' }, { 'X-Synergy-Token': srv.token })).status).toBe(400);
+    expect((await postJson(base, '/api/message', { text: '  ' }, { 'X-MasivaLabs-Token': srv.token })).status).toBe(400);
   });
 
   it('supports force-unlock and language changes', async () => {
     const { base, srv, svc } = await boot();
     svc.lockFile({ agent: 'claude', file: 'a.ts' });
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
     expect((await (await postJson(base, '/api/unlock', { file: 'a.ts' }, h)).json()).unlocked).toBe(true);
     expect(svc.state().locks).toHaveLength(0);
     await postJson(base, '/api/lang', { lang: 'tr' }, h);
@@ -145,7 +145,7 @@ describe('dashboard server', () => {
 
   it('supports clearing agents and resolving/revoking agent commands', async () => {
     const { base, srv, svc } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
     svc.readFeed({ agent: 'claude' });
     svc.sendCommand({ from: 'cursor', to: 'claude', command: 'run vitest' });
     expect(svc.state().pendingCommands).toHaveLength(1);
@@ -168,7 +168,7 @@ describe('dashboard server', () => {
 
   it('serves /api/usage and completes /api/research/reply', async () => {
     const { base, srv, svc } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
     const req = svc.queueResearch({ from: 'codex', query: 'Copyright check for X' });
 
     const uRes = await fetch(base + '/api/usage');
@@ -186,7 +186,7 @@ describe('dashboard server', () => {
 
   it('supports image upload, message edit, and message recall', async () => {
     const { base, srv } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
     const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
     const up = await postJson(base, '/api/upload', { dataUrl: tinyPng }, h);
@@ -206,7 +206,7 @@ describe('dashboard server', () => {
 
   it('supports per-agent pause, recall-last, and Perplexity API key settings', async () => {
     const { base, srv, svc } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
 
     const pRes = await postJson(base, '/api/agent/pause', { agent: 'gemini', paused: true }, h);
     expect(pRes.status).toBe(200);
@@ -233,7 +233,7 @@ describe('dashboard server', () => {
 
   it('supports creating, assigning, and deleting roles', async () => {
     const { base, srv, svc } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
     const created = await (
       await postJson(base, '/api/roles/create', { title: 'Cyber Security', description: 'Audit auth' }, h)
     ).json();
@@ -253,7 +253,7 @@ describe('dashboard server', () => {
 
   it('supports multi-chat endpoints and opening another project folder', async () => {
     const { base, srv } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
 
     const c2 = await (await postJson(base, '/api/chats/new', { title: 'Sprint 2' }, h)).json();
     expect(c2.title).toBe('Sprint 2');
@@ -270,7 +270,7 @@ describe('dashboard server', () => {
 
   it('supports chat archiving/purging, custom fs list, and project creation with uploaded files', async () => {
     const { base, srv } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
 
     const c2 = await (await postJson(base, '/api/chats/new', { title: 'Archive Me' }, h)).json();
     const arch = await (await postJson(base, '/api/chats/archive', { id: c2.id, archived: true }, h)).json();
@@ -303,7 +303,7 @@ describe('dashboard server', () => {
 
   it('supports incognito chat creation, provider API keys, and skills listing endpoints', async () => {
     const { base, srv } = await boot();
-    const h = { 'X-Synergy-Token': srv.token };
+    const h = { 'X-MasivaLabs-Token': srv.token };
 
     const inc = await (await postJson(base, '/api/chats/new', { incognito: true, participants: ['claude', 'deepseek'] }, h)).json();
     expect(inc.incognito).toBe(1);
@@ -417,9 +417,9 @@ describe('dashboard server', () => {
     expect(olRes.recommendedModel).toMatch(/^qwen2\.5-coder:/);
 
     const mcpSetup = await (await fetch(base + '/api/mcp/setup')).json();
-    expect(mcpSetup.antigravity.json.mcpServers.synergy.env.SYNERGY_AGENT).toBe('antigravity');
-    expect(mcpSetup.claudeDesktop.json.mcpServers.synergy.env.SYNERGY_AGENT).toBe('claude');
-    expect(mcpSetup.codex.toml).toContain('SYNERGY_AGENT = "codex"');
+    expect(mcpSetup.antigravity.json.mcpServers.masivalabs.env.MASIVALABS_AGENT).toBe('antigravity');
+    expect(mcpSetup.claudeDesktop.json.mcpServers.masivalabs.env.MASIVALABS_AGENT).toBe('claude');
+    expect(mcpSetup.codex.toml).toContain('MASIVALABS_AGENT = "codex"');
 
     // Orchestration validation + sync unconfigured error handling
     const badOrc = await postJson(base, '/api/orchestrate', { mode: 'direct', prompt: 'hi', agents: [] }, h);

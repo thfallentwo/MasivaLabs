@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runDemo, seedProject } from '../src/demo/scenario';
-import { Synergy } from '../src/core/service';
+import { MasivaLabs } from '../src/core/service';
 import { openDb } from '../src/core/store';
 import { tmpRoot } from './helpers';
 
@@ -8,7 +8,7 @@ describe('demo scenario', () => {
   it('runs one pass with real diffs, a denied lock, a Q&A and a clean end state', async () => {
     const root = tmpRoot();
     seedProject(root);
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     await runDemo(svc, root, { speed: 2000, loop: false });
     const st = svc.state();
     const by = Object.fromEntries(st.agents.map((a) => [a.name, a]));
@@ -25,7 +25,7 @@ describe('demo scenario', () => {
   it('answers in Turkish when the summary language is tr', async () => {
     const root = tmpRoot();
     seedProject(root);
-    const svc = new Synergy(openDb(':memory:'), { root });
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
     svc.setLang('tr');
     await runDemo(svc, root, { speed: 2000, loop: false });
     expect(svc.recentEvents(200).some((e) => e.text.includes('role alanı'))).toBe(true);
