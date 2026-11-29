@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { normalizeAgent } from './agents';
+import { MCP_IDE_AGENTS, normalizeAgent } from './agents';
 import { runAgentUnified, type UnifiedRunResult } from './apiRunner';
 import {
   HANDOFF_OUTPUT_CONTRACT,
@@ -9,6 +9,7 @@ import {
   recordHandoffPacket,
   type HandoffPacket,
 } from './handoffPacket';
+import { buildCopyableIdeBrief, createIdeHandoffTurn, type IdeHandoffTurn } from './ideHandoff';
 import { appendMemoryDecision, buildSharedContextPrompt, getGitDiffSummary, recordHandoff } from './memory';
 import type { MasivaLabs } from './service';
 
@@ -31,6 +32,8 @@ export interface OrchestrationResult {
   diffSummary?: string;
   handoffTo?: string;
   handoffPackets?: HandoffPacket[];
+  pausedForIde?: boolean;
+  ideWaitingTurn?: IdeHandoffTurn;
 }
 
 export type UnifiedRunnerFn = (
@@ -277,6 +280,57 @@ export async function runOrchestration(
   for (let i = 0; i < agents.length; i++) {
     const ag = agents[i];
     const nextAg = agents[i + 1];
+    if (missionId && MCP_IDE_AGENTS.has(ag)) {
+      const liveDiff = getGitDiffSummary(svc.root, 1500);
+      const liveLocks = svc.state().locks.map((l) => ({ file: l.file, agent: l.agent }));
+      const fromAgent = i > 0 ? agents[i - 1] : 'human';
+      const copyableBrief = buildCopyableIdeBrief({
+        targetAgent: ag,
+        targetRole: roleByAgent[ag],
+        fromAgent,
+        goal: prompt,
+        packet: activeHandoff,
+        gitDiffSummary: liveDiff,
+        activeLocks: liveLocks,
+      });
+      const waitTurn = createIdeHandoffTurn(svc.root, {
+        missionId,
+        targetAgent: ag,
+        targetRole: roleByAgent[ag],
+        fromAgent,
+        goal: prompt,
+        packetId: activeHandoff?.id,
+        copyableBrief,
+      });
+      recordHandoff(svc.root, {
+        from: fromAgent,
+        to: ag,
+        goal: prompt,
+        notes: activeHandoff?.whatChanged || prompt.slice(0, 300),
+      });
+      postRoomReply(
+        svc,
+        fromAgent,
+        ag,
+        `[BEKLENİYOR (${ag}${roleByAgent[ag] ? ` · ${roleByAgent[ag]}` : ''})] IDE ajanı MCP aracı çağırana kadar sıra bekletiliyor.`,
+      );
+      turns.push({
+        round: i + 1,
+        role: 'ide-waiting',
+        agent: ag,
+        text: `${ag} (IDE) sırası geldi — MCP devri bekleniyor.`,
+        transport: 'mcp_ide',
+      });
+      return {
+        runId,
+        mode: effectiveMode,
+        turns,
+        synthesis: prevOutput || undefined,
+        handoffPackets: recordedPackets.length ? recordedPackets : undefined,
+        pausedForIde: true,
+        ideWaitingTurn: waitTurn,
+      };
+    }
     const missionNote = buildMissionInjection();
     const relayPrompt =
       `${sharedContext}\n\nOVERALL GOAL:\n${prompt}` +

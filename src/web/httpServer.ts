@@ -40,7 +40,15 @@ import {
 } from '../core/memory';
 import { getOllamaRecommendation, pullOllamaModel } from '../core/ollamaBootstrap';
 import { runOrchestration, type OrchestrationMode } from '../core/orchestrator';
-import { latestHandoffPacket, readHandoffPackets, recordHandoffPacket } from '../core/handoffPacket';
+import { latestHandoffPacket, parseHandoffFromReply, readHandoffPackets, recordHandoffPacket } from '../core/handoffPacket';
+import {
+  buildCopyableIdeBrief,
+  cancelIdeHandoffTurn,
+  completeIdeHandoffTurn,
+  createIdeHandoffTurn,
+  readIdeHandoffTurns,
+  remindIdeHandoffTurn,
+} from '../core/ideHandoff';
 import { deleteProjectMission, readProjectMissions, upsertProjectMission } from '../core/projectMissions';
 import {
   accumulateAgentStats,
@@ -548,6 +556,10 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         latest: mid ? latestHandoffPacket(activeSvc.root, mid) : packets[packets.length - 1] ?? null,
       });
     }
+    if (p === '/api/projects/ide-handoffs') {
+      const mid = url.searchParams.get('missionId')?.trim() || undefined;
+      return json(res, 200, { turns: readIdeHandoffTurns(activeSvc.root, mid) });
+    }
     if (p === '/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -927,6 +939,83 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         activeLocks: Array.isArray(body.activeLocks) ? body.activeLocks.map(String) : undefined,
       });
       return json(res, 200, { packet, packets: readHandoffPackets(activeSvc.root, packet.missionId) });
+    }
+    if (p === '/api/projects/ide-handoffs') {
+      const missionId = String(body.missionId ?? '').trim();
+      const targetAgent = normalizeAgent(String(body.targetAgent ?? ''));
+      const fromAgent = String(body.fromAgent ?? 'human').trim() || 'human';
+      const goal = String(body.goal ?? '').trim();
+      const targetRole = body.targetRole ? String(body.targetRole) : undefined;
+      const mission = readProjectMissions(activeSvc.root).find((m) => m.id === missionId);
+      const prevPacket = missionId ? latestHandoffPacket(activeSvc.root, missionId) : null;
+      const diffSummary = getGitDiffSummary(activeSvc.root, 1500);
+      const locks = activeSvc.state().locks.map((l) => ({ file: l.file, agent: l.agent }));
+      const copyableBrief = buildCopyableIdeBrief({
+        missionName: mission?.name,
+        targetAgent,
+        targetRole,
+        fromAgent,
+        goal: goal || mission?.description || mission?.name || 'Proje adımı',
+        packet: prevPacket,
+        gitDiffSummary: diffSummary,
+        activeLocks: locks,
+      });
+      const turn = createIdeHandoffTurn(activeSvc.root, {
+        missionId,
+        targetAgent,
+        targetRole,
+        fromAgent,
+        goal: goal || mission?.description || mission?.name || 'Proje adımı',
+        packetId: prevPacket?.id,
+        copyableBrief,
+        timeoutMs: body.timeoutMs ? Number(body.timeoutMs) : undefined,
+      });
+      activeSvc.askAgent({
+        from: fromAgent,
+        to: targetAgent,
+        question: `[BEKLENİYOR] ${copyableBrief}`,
+        preserveFull: true,
+      });
+      scheduleTick();
+      return json(res, 200, { turn });
+    }
+    if (p === '/api/projects/ide-handoffs/remind') {
+      const id = String(body.id ?? '').trim();
+      const extendMs = body.extendMs ? Number(body.extendMs) : undefined;
+      const turn = remindIdeHandoffTurn(activeSvc.root, id, { extendMs });
+      activeSvc.askAgent({
+        from: 'human',
+        to: turn.targetAgent,
+        question: `[HATIRLATMA #${turn.reminderCount}] ${turn.copyableBrief}`,
+        preserveFull: true,
+      });
+      scheduleTick();
+      return json(res, 200, { turn, copyableBrief: turn.copyableBrief });
+    }
+    if (p === '/api/projects/ide-handoffs/complete') {
+      const id = String(body.id ?? '').trim();
+      const summary = body.summary !== undefined ? String(body.summary) : undefined;
+      const turn = completeIdeHandoffTurn(activeSvc.root, id, summary);
+      if (summary && summary.trim()) {
+        const parsed = parseHandoffFromReply(summary);
+        recordHandoffPacket(activeSvc.root, {
+          missionId: turn.missionId,
+          fromAgent: turn.targetAgent,
+          fromRole: turn.targetRole,
+          whatChanged: parsed.whatChanged,
+          files: parsed.files,
+          openQuestions: parsed.openQuestions,
+          gitDiffSummary: getGitDiffSummary(activeSvc.root, 1500) || undefined,
+          activeLocks: activeSvc.state().locks.map((l) => `${l.file}@${l.agent}`),
+        });
+      }
+      scheduleTick();
+      return json(res, 200, { turn });
+    }
+    if (p === '/api/projects/ide-handoffs/cancel') {
+      const turn = cancelIdeHandoffTurn(activeSvc.root, String(body.id ?? '').trim());
+      scheduleTick();
+      return json(res, 200, { turn });
     }
     if (p === '/api/project/create') {
       const name = String(body.name ?? '').trim().slice(0, 60);
