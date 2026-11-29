@@ -17,6 +17,7 @@ import {
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { MCP_IDE_AGENTS, describeAgent, normalizeAgent } from '../core/agents';
 import { buildClaudeChannelSetup } from '../core/claudeChannel';
+import { connectAgent, detectLocalAgents } from '../core/connect';
 import {
   getConstitutionSnapshot,
   recordApprovedDecision,
@@ -25,6 +26,7 @@ import {
 } from '../core/constitution';
 import { clearServerInfo, writeServerInfo } from '../core/daemon';
 import { DispatcherGuard, resolveDeliveryMode } from '../core/dispatcher';
+import { runDoctor } from '../core/doctor';
 import { createMcpServer } from '../mcp/server';
 import {
   appendMemoryDecision,
@@ -582,6 +584,8 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/api/dispatcher/status') return json(res, 200, dispatcher.status());
     if (p === '/api/approvals') return json(res, 200, { pending: activeSvc.pendingApprovals() });
     if (p === '/api/constitution') return json(res, 200, getConstitutionSnapshot(activeSvc.root));
+    if (p === '/api/doctor') return json(res, 200, await runDoctor({ root: activeSvc.root }));
+    if (p === '/api/connect/agents') return json(res, 200, { agents: detectLocalAgents(activeSvc.root) });
     if (p === '/api/synergy-md') {
       const info = syncSynergyMarkdown(activeSvc);
       return json(res, 200, {
@@ -1247,6 +1251,11 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         const code = /already/i.test(msg) ? 409 : /not found/i.test(msg) ? 404 : 400;
         return json(res, code, { error: msg });
       }
+    }
+    if (p === '/api/connect') {
+      const result = connectAgent(activeSvc.root, String(body.agent ?? ''));
+      scheduleTick();
+      return json(res, 200, result);
     }
     if (p === '/api/research/reply') {
       const { eventId } = activeSvc.completeResearch(Number(body.id), String(body.report ?? ''));

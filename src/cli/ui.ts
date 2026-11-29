@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dbPath, requireRoot } from '../core/paths';
+import { SYNERGY_DIR, dbPath, requireRoot, resolveRoot } from '../core/paths';
 import { Synergy } from '../core/service';
 import { openDb } from '../core/store';
 import { runDemo, seedProject } from '../demo/scenario';
 import { startUiServer } from '../web/httpServer';
 import { findUiDir } from '../web/uiDir';
+import { init } from './init';
 
 const say = (s: string) => process.stdout.write(s + '\n');
 
@@ -26,6 +27,10 @@ export async function ui(opts: UiCliOptions): Promise<void> {
     seedProject(root);
     cleanup = () => fs.rmSync(root, { recursive: true, force: true });
   } else {
+    const targetDir = opts.root ? path.resolve(opts.root) : resolveRoot({ cwd: process.cwd() });
+    if (!fs.existsSync(path.join(targetDir, SYNERGY_DIR))) {
+      init({ root: targetDir, linkRules: false });
+    }
     root = requireRoot({ root: opts.root });
   }
   const db = openDb(dbPath(root));

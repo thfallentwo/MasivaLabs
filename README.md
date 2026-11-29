@@ -1,61 +1,60 @@
 # Masiva Labs (`masivalabs`)
 
-Local-first **multi-agent coding workspace & MCP server**. Connect your IDE agents (Antigravity, Cursor, Claude Code) with runnable CLI/API/local models (Codex CLI, Claude CLI, Gemini CLI, OpenAI, DeepSeek, Perplexity, Ollama) inside one shared project room — with **zero-copy-paste context handoff**, **multi-turn code + review loops**, and **advisory file locks**.
+**Ajanlarınız aynı projede birbirinden habersiz çalışıp vizyondan sapmasın.**
 
-## Why Use Masiva Labs?
+<!-- Demo GIF placeholder -->
+![Masiva Labs Demo](docs/demo.gif)
 
-- **Limit-Wall Survival (Shared Project Brain):** Decisions, active locks, and git diff summaries live in `.synergy/context.md` and SQLite. When an IDE agent hits its 5-hour quota, another model (Codex, Gemini CLI, or local Ollama) continues immediately with zero manual copy-paste.
-- **True Multi-Agent Pipelines:** Run **Direct**, **Istişare (Debate → Synthesis)**, **Code → Review**, or **Relay** loops where Agent A writes code, git diff is captured automatically, and Agent B audits bugs and regressions.
-- **File Lock Shield:** Agents acquire `lock_file` before editing and release with `unlock_file` so parallel workers never clobber the same file.
-- **Honest Agent Catalog:** Runnable agents (active API key, authenticated CLI, or running Ollama) are clearly separated from pull-based IDE MCP sessions (`antigravity`, `cursor`, `claude-code`).
+Masiva Labs, yerel olarak çalışan (`127.0.0.1`) bir **çoklu yapay zeka ajan koordinasyon çalışma alanı ve MCP sunucusudur**. IDE içindeki ajanlarınızı (Claude Code, Cursor, Antigravity) ile CLI/API/yerel modelleri (Codex CLI, Gemini CLI, Ollama vb.) tek bir proje hafızası, dosya kilidi (`lock_file`) ve canlı pano altında birleştirir.
 
-## Quick Start
+## 3 Adımda Hızlı Başlangıç
 
 ```bash
-npm install
-npm run build
-npm link
+# 1. Tek komutla mevcut projenizde başlatın (gerekirse .synergy/ otomatik kurulur)
+npx masivalabs
 
-# Inside any project repository:
-npx masivalabs init    # or: masivalabs init
-npx masivalabs ui      # starts local dashboard + HTTP/SSE server
+# 2. Kurulum yapmadan simüle çoklu-ajan demosunu izleyin
+npx masivalabs --demo
+
+# 3. Sunucu, ajan bağlantıları, zaman aşımı ve kural dosyalarını kontrol edin
+npx masivalabs doctor
 ```
 
-## Connecting Agents via MCP
+> Yerel geliştirme için depoda `npm install && npm run build` çalıştırıp `npx masivalabs` veya `node dist/cli/index.js` kullanabilirsiniz.
 
-Run `masivalabs serve --root /path/to/repo` (or inspect `GET /api/mcp/setup` while the UI is running) for ready-to-paste configs:
+## Ajan Bağlantı Notları
 
-| Client | Config Location | `SYNERGY_AGENT` |
-| :--- | :--- | :--- |
-| **Antigravity** | `~/.gemini/antigravity/mcp_config.json` | `antigravity` |
-| **Cursor** | `.cursor/mcp.json` | `cursor` |
-| **Claude Code** | `claude mcp add synergy ...` | `claude-code` |
-| **Codex CLI** | `~/.codex/config.toml` | `codex` |
-| **Gemini CLI** | `~/.gemini/settings.json` | `gemini` |
+Panodaki **Bağla** akışı veya `npx masivalabs init` çıktısı aşağıdaki yapılandırmaları mevcut diğer MCP sunucularınızı silmeden güvenli biçimde birleştirir:
 
-Example JSON (`mcpServers`):
+- **Claude Code:** Proje kökünde `.mcp.json` kullanır veya `claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y masivalabs serve --root "<proje>"` komutuyla bağlanır. Push bildirimleri için `--dangerously-load-development-channels server:synergy`, kapalıysa `masivalabs hook-inbox` (pull fallback) devrededir.
+- **Codex CLI:** `~/.codex/config.toml` içine `[mcp_servers.synergy]` bloğunu (`SYNERGY_AGENT = "codex"`, `startup_timeout_sec = 60`) ekler.
+- **Gemini CLI:** `~/.gemini/settings.json` içindeki `mcpServers.synergy` girdisiyle `SYNERGY_AGENT: "gemini"` olarak bağlanır.
+- **Cursor:** Proje kökündeki `.cursor/mcp.json` içine `mcpServers.synergy` (`SYNERGY_AGENT: "cursor"`) ekler.
+- **Antigravity:** `~/.gemini/antigravity/mcp_config.json` içine `mcpServers.synergy` (`SYNERGY_AGENT: "antigravity"`) ekler.
+- **Ollama (Yerel Model):** API anahtarı olmadan çalışır (`http://127.0.0.1:11434`). Önerilen model örneği: `ollama pull qwen2.5-coder:3b`.
 
-```json
-{
-  "mcpServers": {
-    "synergy": {
-      "command": "npx",
-      "args": ["-y", "masivalabs", "serve", "--root", "/path/to/your/repo"],
-      "env": {
-        "SYNERGY_AGENT": "antigravity"
-      }
-    }
-  }
-}
+## Mimari Genel Bakış
+
+```text
+  IDE / CLI Ajanları (MCP stdio & HTTP /mcp)
+        │
+        ▼
+  Masiva Labs Sunucusu (127.0.0.1)
+   ├── SQLite (.synergy/synergy.db)  ── Olay akışı, dosya kilitleri, onaylar, diff'ler
+   ├── VISION.md & .synergy/DECISIONS.md ── Proje vizyonu ve onaylı karar kayıtları
+   ├── Synergy.md & .synergy/chat/   ── Sunucu tarafından senkronize edilen ortak hafıza + günlük arşiv
+   └── DispatcherGuard               ── Eşzamanlı süreç sınırı, döngü koruması ve Pause all
 ```
 
-## Optional Local Model (Zero API Key)
+- **SQLite (`.synergy/synergy.db`):** Olay akışı (`events`), ajan durumları (`agents`), dosya kilitleri (`locks`), komut/onay kuyrukları (`commands`, `approvals`) ve diff kayıtlarını tutar.
+- **`Synergy.md`:** Sunucunun otomatik ürettiği salt okunur özet dosyasıdır; eski mesajları özetleyip `.synergy/chat/<tarih>.md` altına arşivler ve `[UNTRUSTED_FEED_DATA]` sınırı ile gizli bilgi maskelemesi (`maskSecrets`) uygular.
+- **`VISION.md`:** Projenin temel hedefi, tarz ilkeleri ve yapılmayacakları içerir; ajan bağlamına kompakt biçimde enjekte edilir.
+- **`DispatcherGuard`:** Headless CLI/ajan uyandırmalarında eşzamanlı çalışma sınırı (`maxConcurrent`), ajanlar arası döngü koruması (`maxChainDepth`) ve acil durdurma (`Pause all`) sağlar.
+- **MCP (stdio + Streamable HTTP):** `masivalabs serve` ile stdio üzerinden, dashboard çalışırken `/mcp` uç noktasından Bearer/token doğrulamalı HTTP MCP olarak hizmet verir.
 
-If you have [Ollama](https://ollama.com/download) installed locally, Masiva Labs automatically detects your RAM and suggests a fitting model (for example `qwen2.5-coder:3b` on 8 GB systems, `qwen2.5-coder:7b` on 16+ GB systems):
+## Talimat Tabanlı Yönetişim Hakkında Dürüst Not
 
-```bash
-ollama pull qwen2.5-coder:3b
-```
+`SYNERGY_RULES.md`, `VISION.md`, `DECISIONS.md` ve `Synergy.md` dosyaları **talimat tabanlı rehberdir**; ajanların birbirinden habersiz dosya ezmesini ve vizyondan sapmasını azaltır ancak harici istemcilerin kendi çalışma zamanı üzerinde mutlak bir zorlama garantisi vermez. Hassas işlemler için onay kapıları (`request_approval`), dosya kilitleri (`lock_file`) ve güvenli varsayılan `read_only` CLI profili birlikte kullanılmalıdır.
 
 ## Scripts
 
