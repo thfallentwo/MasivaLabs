@@ -120,6 +120,7 @@ export const store = {
   liveSessions: [],
   memory: null,
   ollama: null,
+  realQuotas: [],
   mcpSetup: null,
   apiKeys: [],
   skills: [],

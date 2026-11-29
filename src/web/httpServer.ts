@@ -40,6 +40,8 @@ import {
 } from '../core/memory';
 import { getOllamaRecommendation, pullOllamaModel } from '../core/ollamaBootstrap';
 import { runOrchestration, type OrchestrationMode } from '../core/orchestrator';
+import { fetchAllRealQuotas } from '../core/realQuota';
+import { WaitHub } from '../core/waiter';
 import { latestHandoffPacket, parseHandoffFromReply, readHandoffPackets, recordHandoffPacket } from '../core/handoffPacket';
 import {
   buildCopyableIdeBrief,
@@ -275,6 +277,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
   const simpleHtmlPath = path.join(opts.uiDir, 'simple.html');
   const simpleTpl = fs.existsSync(simpleHtmlPath) ? fs.readFileSync(simpleHtmlPath, 'utf8') : null;
   const clients = new Set<Client>();
+  const waitHub = new WaitHub();
   let port = 0;
   let usageCache: { key: string; data: { resetInMs: number; items: UsageItem[] } } = {
     key: '',
@@ -531,7 +534,10 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
       console.error('[masiva] ui tick error:', e);
     }
   };
-  const scheduleTick = () => queueMicrotask(tick);
+  const scheduleTick = () => {
+    waitHub.notifyAll();
+    queueMicrotask(tick);
+  };
 
   async function handleGet(p: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse) {
     if (p === '/' || p === '/index.html') {
@@ -565,6 +571,25 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     if (p === '/api/projects/ide-handoffs') {
       const mid = url.searchParams.get('missionId')?.trim() || undefined;
       return json(res, 200, { turns: readIdeHandoffTurns(activeSvc.root, mid) });
+    }
+    if (p === '/api/quotas') {
+      const quotas = await fetchAllRealQuotas({ force: url.searchParams.get('force') === '1' });
+      return json(res, 200, { quotas });
+    }
+    if (p === '/api/wait') {
+      const targetAgent = normalizeAgent(url.searchParams.get('agent')?.trim() || 'antigravity');
+      const timeoutMs = Math.min(300_000, Math.max(100, Number(url.searchParams.get('timeoutMs')) || 30_000));
+      const initial = activeSvc.unreadDigest(targetAgent);
+      if (initial) return json(res, 200, { ok: true, agent: targetAgent, timedOut: false, unreadDigest: initial });
+      const ac = new AbortController();
+      req.on('close', () => ac.abort());
+      const waited = await waitHub.waitFor(targetAgent, timeoutMs, ac.signal);
+      return json(res, 200, {
+        ok: true,
+        agent: targetAgent,
+        timedOut: waited.timedOut,
+        unreadDigest: activeSvc.unreadDigest(targetAgent),
+      });
     }
     if (p === '/events') {
       res.writeHead(200, {
@@ -847,10 +872,13 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
       let notice: string | undefined;
       if (ev?.to_agent && ev.to_agent !== 'all') {
         const targets = ev.to_agent.split(',').map((x) => x.trim()).filter(Boolean);
+        for (const t of targets) waitHub.notify(t);
         const imgPath = resolveUploadedImagePath(activeSvc.root, imageUrl);
         notice = dispatchAgentMessage(targets, ev.text || text, Boolean(body.visualApproved), {
           images: imgPath ? [imgPath] : undefined,
         });
+      } else {
+        waitHub.notifyAll();
       }
       return json(res, 200, notice ? { ...sent, notice } : sent);
     }
@@ -996,6 +1024,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         question: `[BEKLENİYOR] ${copyableBrief}`,
         preserveFull: true,
       });
+      waitHub.notify(targetAgent);
       scheduleTick();
       return json(res, 200, { turn });
     }
@@ -1009,6 +1038,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         question: `[HATIRLATMA #${turn.reminderCount}] ${turn.copyableBrief}`,
         preserveFull: true,
       });
+      waitHub.notify(turn.targetAgent);
       scheduleTick();
       return json(res, 200, { turn, copyableBrief: turn.copyableBrief });
     }

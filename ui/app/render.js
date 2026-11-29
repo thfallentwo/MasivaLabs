@@ -250,9 +250,36 @@ export function renderSidebar() {
              <span class="sidebar-usage-meta"><strong>0 token</strong></span>
            </div>
          </div>`;
+    const okQuotas = (Array.isArray(store.realQuotas) ? store.realQuotas : []).filter(
+      (q) => q && q.status === 'ok' && Array.isArray(q.windows) && q.windows.length > 0,
+    );
+    const quotasHtml = okQuotas.length
+      ? `<div class="quota-real-head"><span>GERÇEK KOTA (SUNUCU)</span></div>` +
+        okQuotas
+          .map((q) => {
+            const w = q.windows[0];
+            const rem = Math.max(0, Math.min(100, Number(w.remainingPct) || 0));
+            const iconKey = q.provider === 'claude' ? 'claude-code' : q.provider;
+            return `
+              <div class="quota-real-row" title="${escapeHtml(q.windows.map((x) => `${x.label}: %${x.remainingPct} kalan`).join(' · '))}">
+                <div class="sidebar-usage-top">
+                  <span class="sidebar-usage-name">
+                    <img src="${agentIconPath(iconKey)}" alt="" />
+                    <span>${escapeHtml(q.display || q.provider)}</span>
+                  </span>
+                  <span class="sidebar-usage-meta"><strong>%${rem}</strong> kalan · ${escapeHtml(w.label)}</span>
+                </div>
+                <div class="quota-bar-track"><div class="quota-bar-fill ${rem <= 20 ? 'low' : ''}" style="width:${rem}%"></div></div>
+              </div>
+            `;
+          })
+          .join('')
+      : '';
+
     usageEl.innerHTML = `
       <div class="sidebar-usage-head"><span>HARCANAN TOKEN · ${escapeHtml(formatCompact(totalTokens))}</span><span>${escapeHtml(resetLabel)}</span></div>
       ${rowsHtml}
+      ${quotasHtml}
     `;
   }
 

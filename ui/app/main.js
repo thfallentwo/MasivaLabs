@@ -229,6 +229,14 @@ async function refreshMetadata() {
   }
   if (olRes.status === 'fulfilled') store.ollama = olRes.value;
   if (mcpRes.status === 'fulfilled') store.mcpSetup = mcpRes.value;
+  apiGet('/api/quotas')
+    .then((res) => {
+      if (Array.isArray(res?.quotas)) {
+        store.realQuotas = res.quotas;
+        renderSidebar();
+      }
+    })
+    .catch(() => {});
   await refreshFast();
 }
 
@@ -2220,6 +2228,16 @@ function init() {
   wireEvents();
   renderAll();
   refreshMetadata();
+  setInterval(() => {
+    apiGet('/api/quotas')
+      .then((res) => {
+        if (Array.isArray(res?.quotas)) {
+          store.realQuotas = res.quotas;
+          renderSidebar();
+        }
+      })
+      .catch(() => {});
+  }, 60_000);
 
   connectSse({
     onInit: (d) => {
