@@ -1,5 +1,6 @@
 import { apiGet, apiPost, connectSse } from './api.js';
 import { wireCustomSelects } from './customSelect.js';
+import { refreshMissionStripData } from './missionStrip.js';
 import { getSessionRollups, renderRightPanel, renderViewOverlay } from './panels.js';
 import { openProjectWizard } from './projectWizard.js';
 import {
@@ -25,6 +26,7 @@ import {
   assignChatToProjectGroup,
   createProjectGroup,
   deleteProjectGroup,
+  getActiveProjectGroup,
   getChatMode,
   lockChatMode,
   persistUiPrefs,
@@ -427,6 +429,10 @@ async function submitPrompt() {
       store.designDoc && (store.designDoc.html || store.designDoc.css)
         ? `<style>\n${store.designDoc.css || ''}\n</style>\n${store.designDoc.html || ''}`
         : undefined;
+    const activeGrp = store.missionStripEnabled ? getActiveProjectGroup() : null;
+    const roleByAgent = activeGrp?.roles?.length
+      ? Object.fromEntries(activeGrp.roles.filter((r) => r.agent).map((r) => [r.agent, r.name]))
+      : undefined;
     const orcRes = await apiPost('/api/orchestrate', {
       mode,
       prompt: textToSend,
@@ -439,8 +445,13 @@ async function submitPrompt() {
       designMode: isDesignCmd,
       designContext: isDesignCmd || (store.rightTab === 'canvas' && store.canvasSubTab === 'design') ? designCtx : undefined,
       images: attachedImg ? [attachedImg] : undefined,
+      missionId: activeGrp?.id || undefined,
+      roleByAgent,
       sync: true,
     });
+    if (activeGrp?.id) {
+      await refreshMissionStripData(activeGrp.id);
+    }
     if (Array.isArray(orcRes?.turns)) {
       const htmlTurn = [...orcRes.turns].reverse().find((t) => /```html\s*[\s\S]*?```/i.test(t.text || ''));
       if (htmlTurn && (isDesignCmd || (store.rightTab === 'canvas' && store.canvasSubTab === 'design'))) {
@@ -1709,6 +1720,16 @@ function wireEvents() {
         return;
       }
 
+      if (t.closest('[data-toggle-mission-strip]')) {
+        store.missionStripEnabled = !store.missionStripEnabled;
+        persistUiPrefs();
+        if (store.missionStripEnabled && store.activeProjectGroupId) {
+          await refreshMissionStripData(store.activeProjectGroupId);
+        }
+        renderAll();
+        return;
+      }
+
       const selGrp = t.closest('[data-select-group]');
       if (selGrp) {
         const gid = selGrp.dataset.selectGroup || null;
@@ -1717,6 +1738,7 @@ function wireEvents() {
         if (gid) {
           store.rightTab = 'sources';
           store.rightPanelOpen = true;
+          if (store.missionStripEnabled) await refreshMissionStripData(gid);
         }
         renderAll();
         return;

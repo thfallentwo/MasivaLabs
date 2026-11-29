@@ -1,6 +1,7 @@
 import { renderCustomSelect } from './customSelect.js';
 import { renderLucideIcon } from './lucideIcons.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
+import { renderMissionStrip } from './missionStrip.js';
 import { LANG_OPTIONS, diffBadge, formatCompact, getSessionRollups, lucideIcon, renderRightPanel, renderViewOverlay } from './panels.js';
 import { renderSearchOverlay } from './search.js';
 import {
@@ -282,7 +283,7 @@ export function renderTopbar() {
   if (grpPill) {
     if (activeGrp) {
       grpPill.hidden = false;
-      grpPill.innerHTML = `<button type="button" class="pill-chip" data-select-group="" title="Tüm sohbetlere dön" style="border-color:${escapeHtml(activeGrp.color || 'var(--accent)')}"><span>${escapeHtml(activeGrp.emoji || '🚀')} ${escapeHtml(activeGrp.name)}</span><span style="opacity:.65">×</span></button>`;
+      grpPill.innerHTML = `<button type="button" class="pill-chip" data-select-group="" title="Tüm sohbetlere dön" style="border-color:${escapeHtml(activeGrp.color || 'var(--accent)')}"><span>${escapeHtml(activeGrp.emoji || '🚀')} ${escapeHtml(activeGrp.name)}</span><span style="opacity:.65">×</span></button><button type="button" class="pill-chip ${store.missionStripEnabled ? 'accent-chip' : ''}" data-toggle-mission-strip="1" title="Mission Strip Panosunu Aç/Kapat">Mission Strip</button>`;
     } else {
       grpPill.hidden = true;
       grpPill.innerHTML = '';
@@ -1079,6 +1080,7 @@ export function renderAll() {
   syncTopModeDataset();
   renderSidebar();
   renderTopbar();
+  renderMissionStrip({ showToast, renderAll });
   renderMessages();
   renderComposerState();
   renderSlashPopover();

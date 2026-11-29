@@ -144,6 +144,11 @@ export const store = {
   projectGroups: readJsonStorage('masiva-project-groups', []),
   activeProjectGroupId: readStringStorage('masiva-active-group', '') || null,
   lastProjectPreset: readJsonStorage('masiva-last-project-preset', null),
+  missionStripEnabled:
+    readStringStorage('masiva-mission-strip', '0') === '1' ||
+    (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('missionStrip') === '1'),
+  missionHandoffs: [],
+  missionIdeTurns: [],
   projectSources: [],
   likedMessages: readJsonStorage('masiva-msg-feedback', {}),
   newGroupDraft: { emoji: '🚀', color: '#67b8ff' },
@@ -253,6 +258,7 @@ export function persistUiPrefs() {
     localStorage.setItem('masiva-project-groups', JSON.stringify(store.projectGroups || []));
     localStorage.setItem('masiva-active-group', String(store.activeProjectGroupId || ''));
     localStorage.setItem('masiva-last-project-preset', JSON.stringify(store.lastProjectPreset || null));
+    localStorage.setItem('masiva-mission-strip', store.missionStripEnabled ? '1' : '0');
     localStorage.setItem('masiva-msg-feedback', JSON.stringify(store.likedMessages || {}));
     localStorage.setItem('masiva-design-doc', JSON.stringify(store.designDoc || { html: '', css: '' }));
     if (store.rightPanelWidth) localStorage.setItem('masiva-rp-width', String(store.rightPanelWidth));

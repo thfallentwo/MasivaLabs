@@ -93,4 +93,21 @@ describe('Autonomy Stage 1: project missions server persistence', () => {
     expect(delBody.deleted).toBe(true);
     expect(delBody.missions).toHaveLength(0);
   });
+
+  it('serves hidden #mission-strip-host on "/" and serves /app/missionStrip.js cleanly', async () => {
+    const svc = new MasivaLabs(openDb(':memory:'), { root: tmpRoot() });
+    srv = await startUiServer(svc, { port: 0, uiDir: findUiDir(), pollMs: 40, observe: false });
+    const base = srv.url.replace(/\/$/, '');
+
+    const htmlRes = await fetch(`${base}/`);
+    expect(htmlRes.status).toBe(200);
+    const html = await htmlRes.text();
+    expect(html).toContain('id="mission-strip-host"');
+    expect(html).toContain('id="btn-create-project-wizard"');
+
+    const jsRes = await fetch(`${base}/app/missionStrip.js`);
+    expect(jsRes.status).toBe(200);
+    const js = await jsRes.text();
+    expect(js).toContain('renderMissionStrip');
+  });
 });
