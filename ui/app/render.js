@@ -1,4 +1,5 @@
 import { renderCustomSelect } from './customSelect.js';
+import { renderLucideIcon } from './lucideIcons.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
 import { LANG_OPTIONS, diffBadge, formatCompact, getSessionRollups, lucideIcon, renderRightPanel, renderViewOverlay } from './panels.js';
 import { renderSearchOverlay } from './search.js';
@@ -159,11 +160,18 @@ export function renderSidebar() {
           .map((g) => {
             const active = g.id === activeGrpId;
             const count = Array.isArray(g.chatIds) ? g.chatIds.length : 0;
+            const iconHtml =
+              g.iconType === 'image' && g.iconValue
+                ? `<img src="${escapeHtml(g.iconValue)}" alt="" style="width:16px;height:16px;border-radius:5px;object-fit:cover;flex-shrink:0" />`
+                : g.iconType === 'lucide'
+                  ? `<span style="display:inline-flex;align-items:center;flex-shrink:0">${renderLucideIcon(g.iconValue || 'rocket', 15, g.color || '#67b8ff')}</span>`
+                  : g.iconType === 'none'
+                    ? `<span class="proj-dot" style="background:${escapeHtml(g.color || '#67b8ff')}"></span>`
+                    : `<span class="proj-dot" style="background:${escapeHtml(g.color || '#67b8ff')}"></span><span>${escapeHtml(g.emoji || '🚀')}</span>`;
             return `
               <div class="sidebar-item-row ${active ? 'active' : ''}" data-group-drop="${escapeHtml(g.id)}">
                 <button type="button" class="sidebar-item-title" data-select-group="${escapeHtml(g.id)}" title="${escapeHtml(g.description || g.name)}" style="text-align:left;display:flex;align-items:center;gap:6px">
-                  <span class="proj-dot" style="background:${escapeHtml(g.color || '#67b8ff')}"></span>
-                  <span>${escapeHtml(g.emoji || '🚀')}</span>
+                  ${iconHtml}
                   <span style="overflow:hidden;text-overflow:ellipsis;flex:1">${escapeHtml(g.name)}</span>
                   ${count ? `<span class="msg-tag" style="font-size:9.5px;padding:0 5px">${count}</span>` : ''}
                 </button>

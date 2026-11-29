@@ -4388,3 +4388,747 @@ html[data-theme="light"] .ambient-dots {
   cursor: nwse-resize;
   pointer-events: auto;
 }
+
+
+/* ========================================================================
+   Create Project Wizard (4-Step ClipsDescendants Slide + Pixel Dissolve)
+   ======================================================================== */
+.pw-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(6, 10, 18, 0.72);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: pwFadeIn 0.22s ease forwards;
+}
+
+@keyframes pwFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.pw-modal {
+  position: relative;
+  width: min(640px, 100%);
+  background: var(--bg-panel, #111521);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
+  border-radius: 20px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text);
+}
+
+.pw-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px 12px;
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+}
+
+.pw-steps-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pw-step-dot {
+  width: 22px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--surface-chip);
+  border: 1px solid var(--border);
+  transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pw-step-dot.done {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.pw-step-dot.active {
+  width: 34px;
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-bg);
+}
+
+.pw-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-chip);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.pw-close-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--accent-bg);
+}
+
+/* ClipsDescendants container: outer frame stays put, inner slides clip cleanly */
+.pw-viewport {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: 410px;
+  max-height: 74vh;
+}
+
+.pw-slide {
+  width: 100%;
+  height: 100%;
+  max-height: 74vh;
+  overflow-y: auto;
+  padding: 20px 24px 18px;
+  box-sizing: border-box;
+  will-change: transform, opacity;
+}
+
+.pw-slide.pw-slide-leave-left {
+  position: absolute;
+  inset: 0;
+  animation: pwSlideOutLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.pw-slide.pw-slide-enter-right {
+  animation: pwSlideInRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pw-slide.pw-slide-leave-right {
+  position: absolute;
+  inset: 0;
+  animation: pwSlideOutRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.pw-slide.pw-slide-enter-left {
+  animation: pwSlideInLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pwSlideOutLeft {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(-100%); opacity: 0.2; }
+}
+
+@keyframes pwSlideInRight {
+  from { transform: translateX(100%); opacity: 0.2; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes pwSlideOutRight {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(100%); opacity: 0.2; }
+}
+
+@keyframes pwSlideInLeft {
+  from { transform: translateX(-100%); opacity: 0.2; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.pw-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.pw-sub {
+  margin: 0 0 16px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Step 0: Remote / Computer Square Cards */
+.pw-env-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.pw-env-card {
+  aspect-ratio: 1.25 / 1;
+  border-radius: 16px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-chip);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.22s ease, border-color 0.24s ease, background 0.24s ease, box-shadow 0.24s ease;
+}
+
+.pw-env-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-border);
+}
+
+.pw-env-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3), 0 0 0 2px var(--accent-bg);
+}
+
+.pw-env-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.pw-env-name {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.pw-env-desc {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.pw-env-detail {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pw-dropzone {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  padding: 18px 14px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.pw-dropzone:hover,
+.pw-dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--text);
+}
+
+.pw-file-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pw-file-pill {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--surface-chip);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+/* Step 1: Project Name + Icon/Color Customizer + Project Explanation */
+.pw-identity-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.pw-avatar-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-chip);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pw-avatar-btn:hover {
+  transform: scale(1.04);
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.pw-avatar-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pw-field-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.pw-input,
+.pw-textarea,
+.pw-select {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--code-bg, rgba(0, 0, 0, 0.25));
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  color: var(--text);
+  padding: 9px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pw-input:focus,
+.pw-textarea:focus,
+.pw-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+.pw-textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+
+.pw-customizer {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pw-customizer-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pw-mini-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-chip);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.pw-mini-btn:hover,
+.pw-mini-btn.active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.pw-mini-btn.danger:hover {
+  border-color: rgba(255, 96, 120, 0.6);
+  color: #ff8095;
+}
+
+.pw-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 5px;
+  max-height: 138px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.pw-icon-cell {
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--surface-chip);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pw-icon-cell:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  transform: scale(1.06);
+}
+
+.pw-icon-cell.selected {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+/* Custom Aesthetic Color Picker (no native color input) */
+.pw-color-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.pw-cp-top {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.pw-cp-sv {
+  position: relative;
+  flex: 1;
+  height: 82px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  cursor: crosshair;
+  overflow: hidden;
+  user-select: none;
+}
+
+.pw-cp-sv-white {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, #fff, rgba(255, 255, 255, 0));
+}
+
+.pw-cp-sv-black {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, #000, rgba(0, 0, 0, 0));
+}
+
+.pw-cp-thumb {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.pw-cp-side {
+  width: 130px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pw-cp-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pw-cp-swatch-live {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.pw-cp-hue {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 99px;
+  background: linear-gradient(to right, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30);
+  outline: none;
+  cursor: pointer;
+}
+
+.pw-cp-hue::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #111;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.pw-swatches {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pw-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.pw-swatch:hover {
+  transform: scale(1.16);
+}
+
+/* Step 2: Select Agent 2x2 Rectangular Grid */
+.pw-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-height: 295px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.pw-agent-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-chip);
+  border: 1px solid transparent;
+  outline: 1.5px solid var(--border-strong);
+  outline-offset: 0;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.28s ease, outline-color 0.28s ease, box-shadow 0.28s ease, transform 0.2s ease;
+}
+
+.pw-agent-card:hover {
+  transform: translateY(-1px);
+  outline-color: var(--accent-border);
+}
+
+.pw-agent-card.selected {
+  background: var(--accent-bg);
+  outline-color: var(--accent);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 18px var(--accent-bg);
+}
+
+.pw-agent-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pw-agent-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pw-agent-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pw-conn-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-weight: 600;
+}
+
+.pw-conn-pill.on {
+  background: rgba(52, 199, 89, 0.16);
+  color: #5ee687;
+  border: 1px solid rgba(52, 199, 89, 0.35);
+}
+
+.pw-conn-pill.off {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+}
+
+.pw-rate-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.pw-agent-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 4px;
+}
+
+/* Step 3: Set up roles */
+.pw-role-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 250px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pw-role-row {
+  display: grid;
+  grid-template-columns: 140px 1fr auto;
+  gap: 8px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-chip);
+}
+
+.pw-role-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pw-role-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.pw-role-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pw-add-role-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.pw-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.pw-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pw-btn {
+  padding: 9px 16px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-chip);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.pw-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.pw-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.pw-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #08101c;
+}
+
+.pw-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 8px 22px var(--accent-bg);
+}
+
+.pw-btn-preset {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+/* Pixelation Dissolve Overlay */
+.pw-pixel-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  pointer-events: none;
+}
+
+.pw-pixel-cell {
+  background: var(--bg-panel, #111521);
+  border: 0.5px solid rgba(255, 255, 255, 0.04);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease;
+}

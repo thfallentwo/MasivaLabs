@@ -1,6 +1,7 @@
 import { apiGet, apiPost, connectSse } from './api.js';
 import { wireCustomSelects } from './customSelect.js';
 import { getSessionRollups, renderRightPanel, renderViewOverlay } from './panels.js';
+import { openProjectWizard } from './projectWizard.js';
 import {
   expandedMessages,
   getMatchingSlashCommands,
@@ -677,10 +678,12 @@ function wireEvents() {
     }
   });
 
+  document.getElementById('btn-create-project-wizard')?.addEventListener('click', () => {
+    openProjectWizard({ renderAll, showToast, readFileAsBase64 });
+  });
+
   document.getElementById('btn-new-project')?.addEventListener('click', () => {
-    store.activeView = 'project_create';
-    renderAll();
-    setTimeout(() => document.getElementById('grp-name-input')?.focus(), 20);
+    openProjectWizard({ renderAll, showToast, readFileAsBase64 });
   });
 
   // Resizable right panel drag handle

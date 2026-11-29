@@ -143,6 +143,7 @@ export const store = {
   advisorDismissedFor: '',
   projectGroups: readJsonStorage('masiva-project-groups', []),
   activeProjectGroupId: readStringStorage('masiva-active-group', '') || null,
+  lastProjectPreset: readJsonStorage('masiva-last-project-preset', null),
   projectSources: [],
   likedMessages: readJsonStorage('masiva-msg-feedback', {}),
   newGroupDraft: { emoji: '🚀', color: '#67b8ff' },
@@ -251,6 +252,7 @@ export function persistUiPrefs() {
     localStorage.setItem('masiva-prompt-lang', String(store.promptLang || 'en'));
     localStorage.setItem('masiva-project-groups', JSON.stringify(store.projectGroups || []));
     localStorage.setItem('masiva-active-group', String(store.activeProjectGroupId || ''));
+    localStorage.setItem('masiva-last-project-preset', JSON.stringify(store.lastProjectPreset || null));
     localStorage.setItem('masiva-msg-feedback', JSON.stringify(store.likedMessages || {}));
     localStorage.setItem('masiva-design-doc', JSON.stringify(store.designDoc || { html: '', css: '' }));
     if (store.rightPanelWidth) localStorage.setItem('masiva-rp-width', String(store.rightPanelWidth));
@@ -259,21 +261,66 @@ export function persistUiPrefs() {
   }
 }
 
-export function createProjectGroup({ name, description, emoji, color }) {
+export function createProjectGroup({
+  name,
+  description,
+  emoji,
+  color,
+  iconType,
+  iconValue,
+  environmentType,
+  environmentRef,
+  agents,
+  roles,
+  chatId,
+}) {
   const cleanName = String(name || '').trim().slice(0, 50);
   if (!cleanName) return null;
+  const resolvedIconType = iconType || (emoji ? 'emoji' : 'lucide');
+  const resolvedIconValue =
+    resolvedIconType === 'none' ? '' : String(iconValue ?? emoji ?? 'rocket');
+  const chosenAgents = Array.isArray(agents) ? agents.map(String).filter(Boolean) : [];
+  const chosenRoles = Array.isArray(roles)
+    ? roles.map((r) => ({
+        id: String(r.id || r.name || ''),
+        name: String(r.name || '').trim(),
+        description: String(r.description || '').trim(),
+        agent: String(r.agent || '').trim(),
+        fixed: Boolean(r.fixed),
+      }))
+    : [];
+  const cid = chatId !== undefined && chatId !== null && Number.isFinite(Number(chatId)) ? Number(chatId) : null;
   const group = {
     id: `grp-${Date.now().toString(36)}`,
     name: cleanName,
-    description: String(description || '').trim().slice(0, 180),
+    description: String(description || '').trim().slice(0, 240),
     emoji: String(emoji || '🚀'),
-    color: String(color || '#67b8ff'),
-    chatIds: [],
+    iconType: resolvedIconType,
+    iconValue: resolvedIconValue,
+    color: resolvedIconType === 'image' ? '' : String(color || '#67b8ff'),
+    environmentType: environmentType || 'remote',
+    environmentRef: environmentRef || null,
+    agents: chosenAgents,
+    roles: chosenRoles,
+    chatIds: cid !== null ? [cid] : [],
+    createdAt: Date.now(),
   };
   store.projectGroups = [group, ...(Array.isArray(store.projectGroups) ? store.projectGroups : [])];
   store.activeProjectGroupId = group.id;
+  if (chosenAgents.length || chosenRoles.length) {
+    store.lastProjectPreset = { agents: chosenAgents, roles: chosenRoles };
+  }
   persistUiPrefs();
   return group;
+}
+
+export function getAgentLikeRate(agentSlug) {
+  const pref = store.prefs?.[agentSlug];
+  const up = Number(pref?.likes) || 0;
+  const down = Number(pref?.dislikes) || 0;
+  const total = up + down;
+  const pct = total > 0 ? Math.round((up / total) * 100) : null;
+  return { total, up, down, pct, label: pct !== null ? `%${pct}` : '—' };
 }
 
 export function assignChatToProjectGroup(chatId, groupId) {
