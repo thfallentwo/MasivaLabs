@@ -55,6 +55,7 @@ import { LiveObserver } from '../core/liveObserver';
 import { dbPath, normalizeFile } from '../core/paths';
 import { perplexityKeyStatus, queryPerplexityApi, readPerplexityKey, savePerplexityKey } from '../core/perplexity';
 import { Synergy } from '../core/service';
+import { syncSynergyMarkdown, synergyMdPath } from '../core/sharedMemoryDoc';
 import { openDb } from '../core/store';
 import { translatePrompt } from '../core/translate';
 import { listProjectFiles } from '../core/tree';
@@ -208,6 +209,18 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
   let activeSvc = svc;
   let projectRev = 0;
   let lastBridgedEventId = svc.maxId();
+  let lastSynergyMdEventId = -1;
+  const syncSynergyMdIfNeeded = (force = false) => {
+    if (!force && activeSvc.db.name === ':memory:') return;
+    const maxNow = activeSvc.maxId();
+    if (!force && maxNow === lastSynergyMdEventId) return;
+    try {
+      syncSynergyMarkdown(activeSvc);
+      lastSynergyMdEventId = maxNow;
+    } catch {
+      /* ignore non-fatal doc sync errors */
+    }
+  };
   const shouldObserve = opts.observe ?? svc.db.name !== ':memory:';
   const isIsolated = opts.projectsFile !== undefined || svc.db.name === ':memory:' || opts.observe === false;
   const projFilePath = opts.projectsFile ?? (isIsolated ? path.join(svc.root, '.synergy', 'test-projects.json') : defaultProjectsFilePath());
@@ -437,6 +450,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
 
   const tick = () => {
     bridgeAgentAsks();
+    syncSynergyMdIfNeeded();
     if (clients.size === 0) return;
     try {
       if (activeSvc.hasExpiredLocks()) activeSvc.sweepLocks();
@@ -544,6 +558,14 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/api/agents/cli-status') return json(res, 200, { cli: await getCliStatusList() });
     if (p === '/api/agents/catalog') return json(res, 200, { agents: await getAgentCatalog(activeSvc.root) });
     if (p === '/api/dispatcher/status') return json(res, 200, dispatcher.status());
+    if (p === '/api/synergy-md') {
+      const info = syncSynergyMarkdown(activeSvc);
+      return json(res, 200, {
+        path: 'Synergy.md',
+        archiveFiles: info.archiveFiles,
+        content: fs.readFileSync(synergyMdPath(activeSvc.root), 'utf8'),
+      });
+    }
     if (p === '/api/memory') {
       const memory = readProjectMemory(activeSvc.root);
       const diffSummary = getGitDiffSummary(activeSvc.root, 3000);
@@ -1317,6 +1339,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
   }
 
   const timer = setInterval(tick, opts.pollMs ?? 400);
+  syncSynergyMdIfNeeded();
   const wfTimer = setInterval(() => { stepWorkflowAutopilot(activeSvc).catch(() => {}); }, 8_000);
   const heartbeat = setInterval(() => { for (const c of clients) c.res.write(': hb\n\n'); }, 15_000);
   timer.unref();

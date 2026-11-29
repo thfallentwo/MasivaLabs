@@ -6,6 +6,7 @@ import { normalizeAgent } from './agents';
 import { SYNERGY_DIR } from './paths';
 import { formatEvent, formatLocks } from './protocol';
 import type { Synergy } from './service';
+import { maskSecrets } from './sharedMemoryDoc';
 import type { LockRow } from './types';
 
 export interface MemoryDecision {
@@ -72,7 +73,7 @@ export function renderContextMarkdown(mem: ProjectMemory, locks: LockRow[] = [],
     `Updated: ${new Date(mem.updatedAt || Date.now()).toISOString()}`,
     '',
     '## Goal',
-    mem.goal.trim() || '_No project goal recorded yet._',
+    mem.goal.trim() ? maskSecrets(mem.goal.trim()) : '_No project goal recorded yet._',
     '',
     '## Active File Locks',
     locks.length ? locks.map((l) => `- \`${l.file}\` (held by \`${l.agent}\`)`).join('\n') : '_No active locks._',
@@ -81,7 +82,7 @@ export function renderContextMarkdown(mem: ProjectMemory, locks: LockRow[] = [],
   ];
   if (mem.decisions.length) {
     for (const d of mem.decisions.slice(-12)) {
-      lines.push(`- [${d.agent}] ${d.text}`);
+      lines.push(`- [${d.agent}] ${maskSecrets(d.text)}`);
     }
   } else {
     lines.push('_No recorded decisions yet._');
@@ -90,13 +91,13 @@ export function renderContextMarkdown(mem: ProjectMemory, locks: LockRow[] = [],
   if (mem.handoffs.length) {
     for (const h of mem.handoffs.slice(-8)) {
       const files = h.files.length ? ` (${h.files.join(', ')})` : '';
-      lines.push(`- \`${h.from}\` -> \`${h.to}\`${files}: ${h.goal}${h.notes ? ` — ${h.notes}` : ''}`);
+      lines.push(`- \`${h.from}\` -> \`${h.to}\`${files}: ${maskSecrets(h.goal)}${h.notes ? ` — ${maskSecrets(h.notes)}` : ''}`);
     }
   } else {
     lines.push('_No handoffs recorded yet._');
   }
   if (diffSummary.trim()) {
-    lines.push('', '## Git Working Tree', '```', diffSummary.trim(), '```');
+    lines.push('', '## Git Working Tree', '```', maskSecrets(diffSummary.trim()), '```');
   }
   return lines.join('\n') + '\n';
 }
