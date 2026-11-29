@@ -92,6 +92,7 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
     iconQuery: '',
     selectedAgents: [],
     roles: FIXED_ROLES.map((r) => ({ ...r, agent: '', fixed: true })),
+    openRoleIdx: null,
     newRoleName: '',
     newRoleDesc: '',
     busy: false,
@@ -352,12 +353,40 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
       `;
     }
 
-    // Step 3: Set up roles
-    const agentOptsHtml = (assigned) =>
-      `<option value="">— Ajan atanmadı —</option>` +
-      wiz.selectedAgents
-        .map((ag) => `<option value="${esc(ag)}" ${assigned === ag ? 'selected' : ''}>${esc(agentDisplay(ag))}</option>`)
-        .join('');
+    // Step 3: Set up roles (Custom role-agent picker)
+    const renderRolePicker = (r, idx) => {
+      const isOpen = wiz.openRoleIdx === idx;
+      const assigned = r.agent || '';
+      const triggerContent = assigned
+        ? `<span class="pw-role-trigger-left"><img src="${esc(agentIconPath(assigned))}" alt="" /><span>${esc(agentDisplay(assigned))}</span></span>`
+        : `<span class="pw-role-trigger-left" style="color:var(--text-muted)"><span>— Ajan atanmadı —</span></span>`;
+      const menuHtml = isOpen
+        ? `<div class="pw-role-menu">
+            <button type="button" class="pw-role-opt ${!assigned ? 'active' : ''}" data-pick-role-idx="${idx}" data-pick-role-agent="">
+              <span>— Ajan atanmadı —</span>
+            </button>
+            ${wiz.selectedAgents
+              .map(
+                (ag) => `
+              <button type="button" class="pw-role-opt ${assigned === ag ? 'active' : ''}" data-pick-role-idx="${idx}" data-pick-role-agent="${esc(ag)}">
+                <img src="${esc(agentIconPath(ag))}" alt="" />
+                <span>${esc(agentDisplay(ag))}</span>
+              </button>
+            `,
+              )
+              .join('')}
+          </div>`
+        : '';
+      return `
+        <div class="pw-role-picker ${isOpen ? 'open' : ''}">
+          <button type="button" class="pw-role-trigger" data-toggle-role-picker="${idx}">
+            ${triggerContent}
+            <span style="font-size:10px;opacity:0.7">▾</span>
+          </button>
+          ${menuHtml}
+        </div>
+      `;
+    };
 
     return `
       <h3 class="pw-title">Set up roles</h3>
@@ -376,12 +405,9 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
               }
             </div>
             <div class="pw-role-fields">
-              <select class="pw-select" data-role-agent="${idx}" style="padding:6px 10px;font-size:12px">
-                ${agentOptsHtml(r.agent)}
-              </select>
-              <input class="pw-input" data-role-desc="${idx}" type="text" placeholder="Rol açıklaması..." value="${esc(r.description)}" style="padding:6px 10px;font-size:11.5px" />
+              ${renderRolePicker(r, idx)}
+              <input class="pw-input" data-role-desc="${idx}" type="text" placeholder="Rol açıklaması..." value="${esc(r.description)}" style="padding:7px 10px;font-size:11.5px" />
             </div>
-            <div></div>
           </div>
         `,
           )
@@ -665,11 +691,28 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
     }
 
     if (wiz.step === 3) {
-      slide.querySelectorAll('[data-role-agent]').forEach((sel) => {
-        sel.addEventListener('change', () => {
-          const i = Number(sel.dataset.roleAgent);
-          if (wiz.roles[i]) wiz.roles[i].agent = sel.value;
+      slide.querySelectorAll('[data-toggle-role-picker]').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const i = Number(btn.dataset.toggleRolePicker);
+          wiz.openRoleIdx = wiz.openRoleIdx === i ? null : i;
+          renderCurrentSlideInPlace();
         });
+      });
+      slide.querySelectorAll('[data-pick-role-agent]').forEach((opt) => {
+        opt.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const i = Number(opt.dataset.pickRoleIdx);
+          if (wiz.roles[i]) wiz.roles[i].agent = opt.dataset.pickRoleAgent || '';
+          wiz.openRoleIdx = null;
+          renderCurrentSlideInPlace();
+        });
+      });
+      slide.addEventListener('click', (ev) => {
+        if (wiz.openRoleIdx !== null && !ev.target.closest('.pw-role-picker')) {
+          wiz.openRoleIdx = null;
+          renderCurrentSlideInPlace();
+        }
       });
       slide.querySelectorAll('[data-role-desc]').forEach((inp) => {
         inp.addEventListener('input', () => {
@@ -739,40 +782,100 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
 
   function playPixelDissolve() {
     return new Promise((resolve) => {
-      const cols = 14;
-      const rows = 10;
-      const overlay = document.createElement('div');
-      overlay.className = 'pw-pixel-overlay';
-      overlay.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-      overlay.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+      const rect = modal.getBoundingClientRect();
+      const w = Math.max(240, Math.round(rect.width));
+      const h = Math.max(240, Math.round(rect.height));
 
-      const cells = [];
-      for (let i = 0; i < cols * rows; i++) {
-        const cell = document.createElement('div');
-        cell.className = 'pw-pixel-cell';
-        if (Math.random() < 0.18) cell.style.background = wiz.color || 'var(--accent)';
-        overlay.appendChild(cell);
-        cells.push(cell);
+      const canvas = document.createElement('canvas');
+      canvas.className = 'pw-pixel-canvas';
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve();
+
+      const accent = wiz.color || '#67b8ff';
+      const cs = getComputedStyle(modal);
+      const bgPanel = cs.backgroundColor || '#111521';
+
+      // Build stylized pixel particles representing the modal's surface, header, role rows & CTA
+      const block = 12;
+      const cols = Math.ceil(w / block);
+      const rows = Math.ceil(h / block);
+      const particles = [];
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = c * block;
+          const y = r * block;
+          const isHeader = y < 56;
+          const isFooter = y > h - 68;
+          const isButton = isFooter && x > w - 190 && x < w - 24 && y > h - 54 && y < h - 18;
+          const isRowStripe = !isHeader && !isFooter && r % 3 === 1 && c > 2 && c < cols - 3;
+
+          let color = bgPanel;
+          if (isButton) color = accent;
+          else if (isHeader && c >= 2 && c <= 8 && r === 2) color = accent;
+          else if (isRowStripe && Math.random() < 0.72) color = 'rgba(255,255,255,0.13)';
+          else if (Math.random() < 0.09) color = accent;
+          else if (Math.random() < 0.18) color = 'rgba(255,255,255,0.06)';
+
+          const cx = w * 0.5;
+          const cy = h * 0.5;
+          const dx = x - cx;
+          const dy = y - cy;
+          const dist = Math.hypot(dx, dy) || 1;
+          particles.push({
+            x,
+            y,
+            size: block,
+            color,
+            vx: (dx / dist) * (1.2 + Math.random() * 3.4) + (Math.random() - 0.5) * 1.8,
+            vy: (dy / dist) * (1.0 + Math.random() * 2.8) - 1.2 - Math.random() * 2.0,
+            delay: (1 - dist / Math.hypot(cx, cy)) * 0.28 + Math.random() * 0.16,
+            rot: (Math.random() - 0.5) * 0.14,
+            angle: 0,
+            alpha: 1,
+          });
+        }
       }
 
       modal.style.background = 'transparent';
       modal.style.borderColor = 'transparent';
       modal.style.boxShadow = 'none';
       Array.from(modal.children).forEach((ch) => (ch.style.opacity = '0'));
-      modal.appendChild(overlay);
+      modal.appendChild(canvas);
 
-      requestAnimationFrame(() => {
-        cells.forEach((cell) => {
-          const delay = Math.floor(Math.random() * 240);
-          const dx = Math.round((Math.random() - 0.5) * 44);
-          const dy = Math.round((Math.random() - 0.5) * 44);
-          cell.style.transitionDelay = `${delay}ms`;
-          cell.style.transform = `translate(${dx}px, ${dy}px) scale(0.15)`;
-          cell.style.opacity = '0';
-        });
-      });
+      const start = performance.now();
+      const totalMs = 760;
 
-      setTimeout(resolve, 680);
+      function frame(now) {
+        const t = Math.min(1, (now - start) / totalMs);
+        ctx.clearRect(0, 0, w, h);
+
+        // Phase 1 (t < 0.25): crisp mosaic pixelation pulse; Phase 2: shatter & vaporize
+        for (const p of particles) {
+          const local = Math.max(0, (t - p.delay) / Math.max(0.25, 1 - p.delay));
+          if (local > 0) {
+            p.x += p.vx * (1 + local * 0.8);
+            p.y += p.vy + local * 1.6;
+            p.angle += p.rot;
+            p.alpha = Math.max(0, 1 - Math.pow(local, 1.35));
+          }
+          if (p.alpha <= 0.01) continue;
+          const s = p.size * (1 - local * 0.55);
+          ctx.save();
+          ctx.globalAlpha = p.alpha;
+          ctx.translate(p.x + s * 0.5, p.y + s * 0.5);
+          ctx.rotate(p.angle);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-s * 0.5, -s * 0.5, s - 1, s - 1);
+          ctx.restore();
+        }
+
+        if (t < 1) requestAnimationFrame(frame);
+        else resolve();
+      }
+      requestAnimationFrame(frame);
     });
   }
 
