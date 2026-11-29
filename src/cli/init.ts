@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { SYNERGY_DIR, resolveRoot } from '../core/paths';
+import { SYNERGY_DIR, dbPath, resolveRoot } from '../core/paths';
+import { syncAgentRuleFiles } from '../core/rulesHelper';
 import { openDb } from '../core/store';
-import { dbPath } from '../core/paths';
 import { rulesMarkdown } from '../templates/rules';
 
 const say = (s = '') => process.stdout.write(s + '\n');
@@ -13,9 +13,6 @@ export interface InitOptions {
   linkRules?: boolean;
   write?: boolean;
 }
-
-const LINK_TARGETS = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
-const LINK_LINE = 'Coordinate with other agents: follow SYNERGY_RULES.md (synergy MCP tools).';
 
 export function mcpEntry(root: string, agent: string) {
   return {
@@ -47,13 +44,8 @@ export function init(opts: InitOptions = {}): void {
   }
 
   if (opts.linkRules) {
-    for (const t of LINK_TARGETS) {
-      const p = path.join(root, t);
-      if (fs.existsSync(p) && !fs.readFileSync(p, 'utf8').includes('SYNERGY_RULES.md')) {
-        fs.appendFileSync(p, `\n${LINK_LINE}\n`);
-        say(`\u2713 linked rules in ${t}`);
-      }
-    }
+    const synced = syncAgentRuleFiles(root, { createMissing: false });
+    for (const t of synced.updated) say(`\u2713 linked rules in ${t}`);
   }
 
   if (opts.write) {

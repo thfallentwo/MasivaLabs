@@ -126,16 +126,17 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
     async (a) => {
       try {
         const req = svc.queueResearch({ from: who(a.from), query: a.query });
+        const whoAgent = normalizeAgent(a.from ?? opts.defaultAgent);
         const answer = await queryPerplexityApi(req.query, undefined, svc.root);
         if (answer) {
           const { eventId } = svc.completeResearch(req.id, answer);
-          return { content: [{ type: 'text' as const, text: `REPORT #${eventId}: ${answer}` }] };
+          return { content: [{ type: 'text' as const, text: `REPORT #${eventId}: ${answer}${svc.unreadDigest(whoAgent)}` }] };
         }
         return {
           content: [
             {
               type: 'text' as const,
-              text: `PENDING research#${req.id} opened for Perplexity web bridge (human will paste report)`,
+              text: `PENDING research#${req.id} opened for Perplexity web bridge (human will paste report)${svc.unreadDigest(whoAgent)}`,
             },
           ],
         };
@@ -156,8 +157,8 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
     },
     (a) =>
       reply(() => {
-        who(a.agent_name);
-        return buildSharedContextPrompt(svc, { includeDiff: a.include_diff !== false, maxEvents: 10 });
+        const whoAgent = who(a.agent_name);
+        return buildSharedContextPrompt(svc, { includeDiff: a.include_diff !== false, maxEvents: 10 }) + svc.unreadDigest(whoAgent);
       }),
   );
 
@@ -179,7 +180,7 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
           appendMemoryDecision(svc.root, whoAgent, a.decision);
           svc.postNotice(whoAgent, `Saved to project memory: ${a.decision.trim().slice(0, 140)}`);
         }
-        return 'OK memory saved';
+        return 'OK memory saved' + svc.unreadDigest(whoAgent);
       }),
   );
 
@@ -231,7 +232,7 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
           references: a.references,
         });
         svc.postNotice(whoAgent, `Created workspace skill "${a.name}" (${list.length} total)`);
-        return `SKILL_CREATED ${a.name} (${list.length} skills total)`;
+        return `SKILL_CREATED ${a.name} (${list.length} skills total)` + svc.unreadDigest(whoAgent);
       }),
   );
 
