@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import pkg from '../../package.json';
+import { doctor } from './doctor';
 import { init } from './init';
 import { serve } from './serve';
 import { ui } from './ui';
@@ -11,6 +12,7 @@ Usage:
   masivalabs init [--root DIR] [--force] [--link-rules] [--write]
   masivalabs serve [--root DIR]     run the stdio MCP server (agents launch this)
   masivalabs ui [--root DIR] [--port N] [--no-open]   live dashboard
+  masivalabs doctor [--root DIR] [--json]   diagnose server, agents, timeouts & rules
   masivalabs --demo [--speed N] [--port N] [--no-open]   simulated multi-agent demo
 `;
 
@@ -26,6 +28,7 @@ async function main() {
       'no-open': { type: 'boolean' },
       demo: { type: 'boolean' },
       speed: { type: 'string' },
+      json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -35,6 +38,7 @@ async function main() {
   if (values.help) return void process.stdout.write(HELP);
 
   if (cmd === 'serve') return serve({ root: values.root });
+  if (cmd === 'doctor') return doctor({ root: values.root, json: values.json });
   if (cmd === 'init') return init({ root: values.root, force: values.force, linkRules: values['link-rules'], write: values.write });
   if (!cmd || cmd === 'ui' || values.demo) {
     return ui({ root: values.root, port: values.port, noOpen: values['no-open'], demo: values.demo, speed: values.speed });
