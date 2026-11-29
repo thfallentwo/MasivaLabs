@@ -68,6 +68,28 @@ export interface CliRunOptions {
   model?: string;
   effort?: string;
   mode?: 'advisory' | 'workspace_write';
+  images?: string[];
+}
+
+/** Return the default CLI timeout in ms, respecting MASIVA_CLI_TIMEOUT_MS if valid (>= 5000ms). */
+export function defaultCliTimeoutMs(): number {
+  const raw = Number(process.env.MASIVA_CLI_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 5_000 ? Math.floor(raw) : 180_000;
+}
+
+function killProcessTree(child: ReturnType<typeof spawn>): void {
+  if (process.platform === 'win32' && child.pid) {
+    try {
+      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch {
+      /* ignore if already exited */
+    }
+  }
+  try {
+    child.kill();
+  } catch {
+    /* ignore */
+  }
 }
 
 interface CliSpec {
@@ -141,7 +163,7 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
   },
   gemini: {
     bin: 'gemini',
-    args: (_p, _o, opts) => ['-p', 'Respond_to_stdin', ...(opts?.model ? ['-m', opts.model] : [])],
+    args: (_p, _o, opts) => ['--skip-trust', '-p', 'Respond_to_stdin', ...(opts?.model ? ['-m', opts.model] : [])],
     useStdin: true,
     installCmd: 'npm install -g @google/gemini-cli',
     loginCmd: 'gemini',
@@ -150,6 +172,8 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
     bin: 'codex',
     args: (_p, outFile, opts) => {
       const m = opts?.model || pickCodexModel();
+      const imgs = (opts?.images ?? []).filter((p) => typeof p === 'string' && p.trim().length > 0);
+      const imgFlags = imgs.flatMap((p) => ['-i', quoteWinArg(p)]);
       return [
         'exec',
         '--skip-git-repo-check',
@@ -161,6 +185,7 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
         ...(m ? ['-m', m] : []),
         ...(opts?.effort ? ['-c', `model_reasoning_effort=${opts.effort}`] : []),
         ...(outFile ? ['-o', outFile] : []),
+        ...imgFlags,
         '-',
       ];
     },
@@ -183,6 +208,17 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
 
 const cliExistsCache = new Map<string, { ok: boolean; ts: number }>();
 const cliAuthCache = new Map<string, { ok: boolean; ts: number }>();
+
+/** Build headless CLI arguments for an agent (useful for spawn and unit testing). */
+export function buildCliArgs(
+  agentRaw: string,
+  prompt: string,
+  outFile?: string,
+  opts?: CliRunOptions,
+): string[] | null {
+  const spec = AGENT_CLI_SPECS[normalizeAgent(agentRaw)];
+  return spec ? spec.args(prompt, outFile, opts) : null;
+}
 
 function readJsonSafe(file: string): Record<string, any> | null {
   try {
@@ -413,14 +449,18 @@ export function runAgentCliWithError(
   agentRaw: string,
   prompt: string,
   systemPrompt = 'You are an AI assistant collaborating inside Masiva Labs. Reply concisely and clearly.',
-  timeoutMs = 120_000,
+  timeoutMs = defaultCliTimeoutMs(),
   opts?: CliRunOptions,
 ): Promise<{ text: string | null; error?: string }> {
   const agent = normalizeAgent(agentRaw);
   const spec = AGENT_CLI_SPECS[agent];
   if (!spec || !resolveCliBin(spec.bin)) return Promise.resolve({ text: null, error: 'CLI not installed' });
 
-  const fullPrompt = `${systemPrompt}\n\nUser request:\n${prompt}`.slice(0, 8000);
+  const imageNote =
+    opts?.images?.length && agent !== 'codex'
+      ? `\n\n[Ekli görsel dosya(ları): ${opts.images.join(', ')}]`
+      : '';
+  const fullPrompt = `${systemPrompt}\n\nUser request:\n${prompt}${imageNote}`.slice(0, 8000);
   const outFile =
     agent === 'codex'
       ? path.join(os.tmpdir(), `masiva-codex-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`)
@@ -458,9 +498,9 @@ export function runAgentCliWithError(
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      try { child.kill(); } catch { /* ignore */ }
+      killProcessTree(child);
       const reply = (readOutFile() || out.trim()).slice(0, 3000);
-      resolve({ text: reply || null, error: reply ? undefined : 'CLI zaman aşımına uğradı' });
+      resolve({ text: reply || null, error: reply ? undefined : `CLI zaman aşımına uğradı (${Math.round(timeoutMs / 1000)}sn)` });
     }, timeoutMs);
 
     child.stdout?.on('data', (d: Buffer) => {
@@ -484,6 +524,14 @@ export function runAgentCliWithError(
       if (reply) {
         resolve({ text: reply });
       } else {
+        if (agent === 'gemini' && /no longer supported for Gemini Code Assist/i.test(errOut)) {
+          resolve({
+            text: null,
+            error:
+              'Gemini CLI kişisel OAuth oturumu Google tarafından kapatıldı. GEMINI_API_KEY tanımlayın veya Ayarlar > API Anahtarları üzerinden Gemini anahtarı ekleyin.',
+          });
+          return;
+        }
         const tailErr = errOut.trim().slice(-260);
         const netHint = /request timed out/i.test(errOut)
           ? ' (OpenAI bağlantı zaman aşımı — internet/VPN ayarını kontrol et)'
@@ -499,11 +547,35 @@ export async function runAgentCliCall(
   agentRaw: string,
   prompt: string,
   systemPrompt = 'You are an AI assistant collaborating inside Masiva Labs. Reply concisely and clearly.',
-  timeoutMs = 120_000,
+  timeoutMs = defaultCliTimeoutMs(),
   opts?: CliRunOptions,
 ): Promise<string | null> {
   const res = await runAgentCliWithError(root, agentRaw, prompt, systemPrompt, timeoutMs, opts);
   return res.text;
+}
+
+function readImageAttachment(imgPath: string): { mime: string; b64: string; dataUrl: string } | null {
+  try {
+    if (!fs.existsSync(imgPath) || !fs.statSync(imgPath).isFile()) return null;
+    const ext = path.extname(imgPath).toLowerCase();
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+          ? 'image/webp'
+          : ext === '.gif'
+            ? 'image/gif'
+            : ext === '.jpg' || ext === '.jpeg'
+              ? 'image/jpeg'
+              : null;
+    if (!mime) return null;
+    const buf = fs.readFileSync(imgPath);
+    if (buf.length > 5_000_000) return null;
+    const b64 = buf.toString('base64');
+    return { mime, b64, dataUrl: `data:${mime};base64,${b64}` };
+  } catch {
+    return null;
+  }
 }
 
 /** Execute a direct LLM API call for an agent using `.synergy/api-keys.json`. Returns null if no key is configured. */
@@ -514,6 +586,7 @@ export async function runAgentApiCall(
   systemPrompt = 'You are an AI assistant collaborating inside Masiva Labs. Reply concisely and clearly.',
   modelOverride?: string,
   fetchImpl: typeof fetch = fetch,
+  images?: string[],
 ): Promise<string | null> {
   const agent = normalizeAgent(agentRaw);
   const provider = AGENT_PROVIDER_MAP[agent];
@@ -521,11 +594,23 @@ export async function runAgentApiCall(
   const creds = readKeyAndModel(root, provider);
   if (!creds) return null;
   const model = (modelOverride || creds.model || '').trim();
+  const attachments = (images ?? [])
+    .map(readImageAttachment)
+    .filter((x): x is NonNullable<ReturnType<typeof readImageAttachment>> => x !== null);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45_000);
   try {
     if (provider === 'anthropic') {
+      const userContent = attachments.length
+        ? [
+            ...attachments.map((img) => ({
+              type: 'image',
+              source: { type: 'base64', media_type: img.mime, data: img.b64 },
+            })),
+            { type: 'text', text: prompt },
+          ]
+        : prompt;
       const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -537,7 +622,7 @@ export async function runAgentApiCall(
           model: model || 'claude-sonnet-4-5',
           max_tokens: 1500,
           system: systemPrompt,
-          messages: [{ role: 'user', content: prompt }],
+          messages: [{ role: 'user', content: userContent }],
         }),
         signal: ctrl.signal,
       });
@@ -549,11 +634,15 @@ export async function runAgentApiCall(
     if (provider === 'gemini') {
       const mId = model || 'gemini-2.5-flash';
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mId)}:generateContent?key=${encodeURIComponent(creds.key)}`;
+      const parts: Array<Record<string, unknown>> = [
+        ...attachments.map((img) => ({ inline_data: { mime_type: img.mime, data: img.b64 } })),
+        { text: `${systemPrompt}\n\n${prompt}` },
+      ];
       const res = await fetchImpl(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: `${systemPrompt}\n\n${prompt}` }] }],
+          contents: [{ parts }],
         }),
         signal: ctrl.signal,
       });
@@ -564,6 +653,12 @@ export async function runAgentApiCall(
 
     const endpoint = OPENAI_COMPAT_ENDPOINTS[provider];
     if (!endpoint) return null;
+    const userContent = attachments.length
+      ? [
+          { type: 'text', text: prompt },
+          ...attachments.map((img) => ({ type: 'image_url', image_url: { url: img.dataUrl } })),
+        ]
+      : prompt;
     const res = await fetchImpl(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${creds.key}` },
@@ -571,7 +666,7 @@ export async function runAgentApiCall(
         model,
         messages: [
           { role: 'system', content: systemPrompt },
-          { role: 'user', content: prompt },
+          { role: 'user', content: userContent },
         ],
         max_tokens: 1500,
       }),
@@ -725,7 +820,7 @@ export async function runAgentUnified(
   root: string,
   agentRaw: string,
   prompt: string,
-  opts?: { systemPrompt?: string; mode?: 'advisory' | 'workspace_write'; timeoutMs?: number },
+  opts?: { systemPrompt?: string; mode?: 'advisory' | 'workspace_write'; timeoutMs?: number; images?: string[] },
 ): Promise<UnifiedRunResult> {
   const ag = normalizeAgent(agentRaw);
   const prefs = readAgentPrefs();
@@ -735,7 +830,7 @@ export async function runAgentUnified(
     'You are an engineering agent inside Masiva Labs. Use the provided project context and be clear, accurate, and actionable.';
 
   if (hasAgentApiKey(root, ag)) {
-    const reply = await runAgentApiCall(root, ag, prompt, sys, ap?.selectedModel);
+    const reply = await runAgentApiCall(root, ag, prompt, sys, ap?.selectedModel, fetch, opts?.images);
     if (reply) return { ok: true, reply, transport: 'api' };
     return { ok: false, error: `${ag} API isteği başarısız oldu veya boş yanıt döndü.`, transport: 'api' };
   }
@@ -747,10 +842,11 @@ export async function runAgentUnified(
   }
 
   if (hasReadyAgentCli(ag)) {
-    const r = await runAgentCliWithError(root, ag, prompt, sys, opts?.timeoutMs ?? 120_000, {
+    const r = await runAgentCliWithError(root, ag, prompt, sys, opts?.timeoutMs ?? defaultCliTimeoutMs(), {
       model: ap?.selectedModel,
       effort: ap?.reasoningEffort,
       mode: opts?.mode ?? 'advisory',
+      images: opts?.images,
     });
     if (r.text) return { ok: true, reply: r.text, transport: 'cli' };
     return { ok: false, error: r.error || `${ag} CLI yanıt veremedi.`, transport: 'cli' };

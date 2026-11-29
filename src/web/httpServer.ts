@@ -13,7 +13,10 @@ import {
   runAgentUnified,
   setupAgentCli,
 } from '../core/apiRunner';
-import { MCP_IDE_AGENTS, normalizeAgent } from '../core/agents';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { MCP_IDE_AGENTS, describeAgent, normalizeAgent } from '../core/agents';
+import { clearServerInfo, writeServerInfo } from '../core/daemon';
+import { createMcpServer } from '../mcp/server';
 import {
   appendMemoryDecision,
   buildHandoffBrief,
@@ -88,6 +91,7 @@ export interface UiOptions {
   pollMs?: number;
   observe?: boolean;
   projectsFile?: string;
+  writeServerInfo?: boolean;
 }
 
 const HOST = '127.0.0.1';
@@ -157,6 +161,18 @@ function handleUploadImage(root: string, dataUrl: string): string {
   return `/uploads/${name}`;
 }
 
+function resolveUploadedImagePath(root: string, imageUrl?: string | null): string | null {
+  if (!imageUrl || !imageUrl.startsWith('/uploads/')) return null;
+  const base = path.basename(imageUrl);
+  if (!base || base === '.' || base === '..') return null;
+  const abs = path.join(root, '.synergy', 'uploads', base);
+  try {
+    return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : null;
+  } catch {
+    return null;
+  }
+}
+
 function handleUploadBundle(root: string, rawFiles: unknown[]) {
   const id = crypto.randomUUID().slice(0, 8);
   const bundleRel = path.posix.join('.synergy', 'uploads', 'bundles', id);
@@ -213,6 +229,26 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     data: { resetInMs: 0, items: [] },
   };
   const turnStats = new Map<string, { tokens: number; dur: number }>();
+  const mcpConnections = new Map<
+    string,
+    { agent: string; sessionId?: string; connectedAt: string; lastSeen: number; transport: 'http-mcp' }
+  >();
+
+  const listMcpConnections = () => {
+    const now = Date.now();
+    return [...mcpConnections.values()].map((c) => {
+      const age = now - c.lastSeen;
+      const status: 'connected' | 'idle' | 'offline' =
+        age < 120_000 ? 'connected' : age < 600_000 ? 'idle' : 'offline';
+      return {
+        agent: c.agent,
+        status,
+        lastSeen: c.lastSeen,
+        connectedAt: c.connectedAt,
+        transport: c.transport,
+      };
+    });
+  };
 
   const hostOk = (req: http.IncomingMessage) => {
     const h = req.headers.host ?? '';
@@ -229,22 +265,48 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
 
   const mergedState = (): StateSnapshot => {
     const state = activeSvc.state();
-    if (!observer) return state;
-    const obs = observer.snapshot();
     const byName = new Map<string, AgentView>(state.agents.map((a) => [a.name, { ...a }]));
-    for (const oa of obs.agents) {
-      const cur = byName.get(oa.name);
-      if (!cur) {
-        byName.set(oa.name, oa);
-        continue;
+    if (observer) {
+      const obs = observer.snapshot();
+      for (const oa of obs.agents) {
+        const cur = byName.get(oa.name);
+        if (!cur) {
+          byName.set(oa.name, oa);
+          continue;
+        }
+        cur.added = Math.max(cur.added, oa.added);
+        cur.removed = Math.max(cur.removed, oa.removed);
+        if (oa.status === 'working') cur.status = 'working';
+        else if (cur.status === 'offline' && oa.status === 'idle') cur.status = 'idle';
+        cur.last_seen = Math.max(cur.last_seen, oa.last_seen);
+        if (oa.last_file) cur.last_file = oa.last_file;
+        if (oa.last_summary) cur.last_summary = oa.last_summary;
       }
-      cur.added = Math.max(cur.added, oa.added);
-      cur.removed = Math.max(cur.removed, oa.removed);
-      if (oa.status === 'working') cur.status = 'working';
-      else if (cur.status === 'offline' && oa.status === 'idle') cur.status = 'idle';
-      cur.last_seen = Math.max(cur.last_seen, oa.last_seen);
-      if (oa.last_file) cur.last_file = oa.last_file;
-      if (oa.last_summary) cur.last_summary = oa.last_summary;
+    }
+    for (const mc of listMcpConnections()) {
+      const mappedStatus: AgentView['status'] =
+        mc.status === 'connected' ? 'working' : mc.status === 'idle' ? 'idle' : 'offline';
+      const cur = byName.get(mc.agent);
+      if (!cur) {
+        const desc = describeAgent(mc.agent);
+        byName.set(mc.agent, {
+          name: mc.agent,
+          display: desc.display,
+          kind: desc.kind,
+          first_seen: mc.lastSeen,
+          last_seen: mc.lastSeen,
+          last_file: null,
+          last_summary: null,
+          read_cursor: 0,
+          added: 0,
+          removed: 0,
+          status: mappedStatus,
+        });
+      } else {
+        if (mappedStatus === 'working') cur.status = 'working';
+        else if (cur.status === 'offline' && mappedStatus === 'idle') cur.status = 'idle';
+        cur.last_seen = Math.max(cur.last_seen, mc.lastSeen);
+      }
     }
     return { ...state, agents: [...byName.values()] };
   };
@@ -389,6 +451,15 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       return void res.end(indexTpl.replace('__SYNERGY_TOKEN__', token));
     }
     if (tryServeStaticAsset(p, res, opts.uiDir, activeSvc.root)) return;
+    if (p === '/api/health') {
+      return json(res, 200, {
+        ok: true,
+        port,
+        mcpEndpoint: '/mcp',
+        pid: process.pid,
+        connectedAgents: listMcpConnections(),
+      });
+    }
     if (p === '/api/project/sources') return json(res, 200, { sources: readProjectSources(activeSvc.root) });
     if (p === '/events') {
       res.writeHead(200, {
@@ -527,7 +598,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     targets: string[],
     promptText: string,
     visualApproved: boolean,
-    replyOpts?: { replyTarget?: string; replyTo?: number },
+    replyOpts?: { replyTarget?: string; replyTo?: number; images?: string[] },
   ): string | undefined {
     const prefs = readAgentPrefs();
     const srcList = readProjectSources(activeSvc.root).map((s) => s.name);
@@ -580,7 +651,11 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         }
       };
 
-      runAgentUnified(activeSvc.root, target, fullPrompt, { systemPrompt: sys, mode: 'advisory' })
+      runAgentUnified(activeSvc.root, target, fullPrompt, {
+        systemPrompt: sys,
+        mode: 'advisory',
+        images: replyOpts?.images,
+      })
         .then((r) => deliver(r.ok ? r.reply ?? null : r.error ? `[${r.transport === 'cli' ? 'CLI Hatası' : 'Ajan Hatası'}] ${r.error}` : null))
         .catch(() => {});
     }
@@ -611,12 +686,16 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     }
     if (p === '/api/message') {
       const text = String(body.text ?? '');
-      const sent = activeSvc.humanSend(text, body.image ? String(body.image) : null);
+      const imageUrl = body.image ? String(body.image) : null;
+      const sent = activeSvc.humanSend(text, imageUrl);
       const ev = activeSvc.recentEvents(1)[0];
       let notice: string | undefined;
       if (ev?.to_agent && ev.to_agent !== 'all') {
         const targets = ev.to_agent.split(',').map((x) => x.trim()).filter(Boolean);
-        notice = dispatchAgentMessage(targets, ev.text || text, Boolean(body.visualApproved));
+        const imgPath = resolveUploadedImagePath(activeSvc.root, imageUrl);
+        notice = dispatchAgentMessage(targets, ev.text || text, Boolean(body.visualApproved), {
+          images: imgPath ? [imgPath] : undefined,
+        });
       }
       return json(res, 200, notice ? { ...sent, notice } : sent);
     }
@@ -1027,12 +1106,69 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     json(res, 404, { error: 'not found' });
   }
 
+  async function handleMcp(url: URL, req: http.IncomingMessage, res: http.ServerResponse) {
+    const origin = req.headers.origin;
+    if (origin && origin !== `http://${req.headers.host}`) return json(res, 403, { error: 'bad origin' });
+
+    const authHdr = String(req.headers.authorization ?? '');
+    const bearer = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
+    const suppliedToken =
+      bearer || String(req.headers['x-masiva-token'] ?? req.headers['x-synergy-token'] ?? '').trim();
+    if (!suppliedToken || suppliedToken !== token) {
+      return json(res, 401, { error: 'unauthorized' });
+    }
+
+    const rawAgent = String(
+      req.headers['x-masiva-agent'] ?? req.headers['x-synergy-agent'] ?? url.searchParams.get('agent') ?? 'mcp-client',
+    );
+    const agent = normalizeAgent(rawAgent);
+    const now = Date.now();
+    const prev = mcpConnections.get(agent);
+    mcpConnections.set(agent, {
+      agent,
+      connectedAt: prev?.connectedAt ?? new Date(now).toISOString(),
+      lastSeen: now,
+      transport: 'http-mcp',
+    });
+
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
+      return void res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null }));
+    }
+
+    const parsedBody = await readBody(req, MAX_BODY * 10);
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    const { server: mcpServer } = createMcpServer(activeSvc, { defaultAgent: agent });
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      mcpServer.close().catch(() => {});
+      transport.close().catch(() => {});
+    };
+    res.on('close', cleanup);
+    try {
+      await mcpServer.connect(transport);
+      await transport.handleRequest(req, res, parsedBody);
+      scheduleTick();
+    } catch (err) {
+      cleanup();
+      if (!res.headersSent) {
+        json(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: (err as Error).message }, id: null });
+      }
+    }
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       if (!hostOk(req)) return json(res, 403, { error: 'bad host' });
       const url = new URL(req.url ?? '/', `http://${HOST}:${port}`);
       const p = url.pathname;
 
+      if (p === '/mcp') return await handleMcp(url, req, res);
       if (req.method === 'GET') return await handleGet(p, url, req, res);
       if (req.method === 'POST') {
         const origin = req.headers.origin;
@@ -1073,6 +1209,18 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     tryListen();
   });
 
+  const serverJsonRoot =
+    opts.writeServerInfo !== false && activeSvc.db.name !== ':memory:' ? activeSvc.root : null;
+  if (serverJsonRoot) {
+    writeServerInfo(serverJsonRoot, {
+      url: `http://${HOST}:${port}/`,
+      port,
+      token,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+    });
+  }
+
   const timer = setInterval(tick, opts.pollMs ?? 400);
   const wfTimer = setInterval(() => { stepWorkflowAutopilot(activeSvc).catch(() => {}); }, 8_000);
   const heartbeat = setInterval(() => { for (const c of clients) c.res.write(': hb\n\n'); }, 15_000);
@@ -1089,6 +1237,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         clearInterval(timer);
         clearInterval(wfTimer);
         clearInterval(heartbeat);
+        if (serverJsonRoot) clearServerInfo(serverJsonRoot, process.pid);
         for (const c of clients) c.res.end();
         clients.clear();
         server.close(() => resolve());
