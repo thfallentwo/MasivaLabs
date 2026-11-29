@@ -437,6 +437,7 @@ async function submitPrompt() {
           : undefined,
       designMode: isDesignCmd,
       designContext: isDesignCmd || (store.rightTab === 'canvas' && store.canvasSubTab === 'design') ? designCtx : undefined,
+      images: attachedImg ? [attachedImg] : undefined,
       sync: true,
     });
     if (Array.isArray(orcRes?.turns)) {

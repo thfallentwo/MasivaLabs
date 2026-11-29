@@ -260,7 +260,7 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
             ? ['--sandbox', 'workspace-write', '--full-auto']
             : ['--sandbox', 'read-only'];
       const imgs = (opts?.images ?? []).filter((p) => typeof p === 'string' && p.trim().length > 0);
-      const imgFlags = imgs.flatMap((p) => ['-i', quoteWinArg(p)]);
+      const imgFlags = imgs.flatMap((p) => ['-i', p]);
       return [
         'exec',
         '--skip-git-repo-check',
@@ -273,6 +273,7 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
         ...(opts?.effort ? ['-c', `model_reasoning_effort=${opts.effort}`] : []),
         ...(outFile ? ['-o', outFile] : []),
         ...imgFlags,
+        '--',
         '-',
       ];
     },
@@ -544,7 +545,7 @@ export function runAgentCliWithError(
   if (!spec || !resolveCliBin(spec.bin)) return Promise.resolve({ text: null, error: 'CLI not installed' });
 
   const imageNote =
-    opts?.images?.length && agent !== 'codex'
+    opts?.images?.length
       ? `\n\n[Ekli görsel dosya(ları): ${opts.images.join(', ')}]`
       : '';
   const fullPrompt = `${systemPrompt}\n\nUser request:\n${prompt}${imageNote}`.slice(0, 8000);
