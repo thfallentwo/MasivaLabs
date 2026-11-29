@@ -1,5 +1,7 @@
 import readline from 'node:readline';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { normalizeAgent } from '../core/agents';
+import { ClaudeChannelPoller } from '../core/claudeChannel';
 import { discoverRunningServer, type RunningServerInfo } from '../core/daemon';
 import { dbPath, requireRoot } from '../core/paths';
 import { Synergy } from '../core/service';
@@ -101,13 +103,24 @@ export async function serve(opts: { root?: string }): Promise<void> {
 
   const db = openDb(dbPath(root));
   const svc = new Synergy(db, { root });
-  const { server, releaseAll } = createMcpServer(svc, { defaultAgent: process.env.SYNERGY_AGENT });
+  const { server, releaseAll, channelEnabled } = createMcpServer(svc, { defaultAgent: process.env.SYNERGY_AGENT });
+
+  const agentNorm = normalizeAgent(process.env.SYNERGY_AGENT || '');
+  const useChannel =
+    channelEnabled && (process.argv.includes('--channel') || agentNorm === 'claude' || agentNorm === 'claude-code');
+  const poller = useChannel
+    ? new ClaudeChannelPoller(svc, {
+        agent: process.env.SYNERGY_AGENT || 'claude-code',
+        sendNotification: (n) => server.server.notification(n),
+      })
+    : null;
 
   let closed = false;
   const shutdown = () => {
     if (closed) return;
     closed = true;
     try {
+      poller?.stop();
       releaseAll();
       db.close();
     } catch (e) {
@@ -121,5 +134,6 @@ export async function serve(opts: { root?: string }): Promise<void> {
   process.on('SIGTERM', shutdown);
 
   await server.connect(new StdioServerTransport());
+  poller?.start();
   console.error(`[synergy] MCP server ready (root: ${root})`);
 }

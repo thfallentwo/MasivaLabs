@@ -28,7 +28,7 @@ export type UnifiedRunnerFn = (
   root: string,
   agent: string,
   prompt: string,
-  opts?: { systemPrompt?: string; mode?: 'advisory' | 'workspace_write'; timeoutMs?: number },
+  opts?: { systemPrompt?: string; mode?: 'advisory' | 'workspace_write'; timeoutMs?: number; images?: string[] },
 ) => Promise<UnifiedRunResult>;
 
 const CONCISE_ROOM_RULE =
@@ -56,6 +56,7 @@ export async function runOrchestration(
     mcpTarget?: string;
     extraContext?: string;
     designMode?: boolean;
+    images?: string[];
   },
   runnerFn: UnifiedRunnerFn = runAgentUnified,
 ): Promise<OrchestrationResult> {
@@ -80,6 +81,7 @@ export async function runOrchestration(
     const res = await runnerFn(svc.root, ag, fullPrompt, {
       systemPrompt: `You are collaborating inside Masiva Labs. Give a clear, complete engineering response grounded in the project context. ${CONCISE_ROOM_RULE}${designRule}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
+      images: input.images,
     });
     const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
     turns.push({ round: 1, role: 'direct', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error });
@@ -95,6 +97,7 @@ export async function runOrchestration(
         const res = await runnerFn(svc.root, ag, p1, {
           systemPrompt: `Round 1 of multi-agent technical debate. Be concrete, concise, and opinionated. ${CONCISE_ROOM_RULE}`,
           mode: 'advisory',
+          images: input.images,
         });
         const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
         return { round: 1, role: 'stance', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error };
@@ -149,6 +152,7 @@ export async function runOrchestration(
     const codeRes = await runnerFn(svc.root, coder, coderPrompt, {
       systemPrompt: `You are the coder agent in a Code -> Review pipeline. Deliver concrete implementation changes/code. ${CONCISE_ROOM_RULE}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
+      images: input.images,
     });
     const coderText = codeRes.ok && codeRes.reply ? codeRes.reply : `[Hata] ${codeRes.error || 'Kodlama yanıtı alınamadı'}`;
     turns.push({
@@ -217,6 +221,7 @@ export async function runOrchestration(
     const res = await runnerFn(svc.root, ag, relayPrompt, {
       systemPrompt: `You are step ${i + 1} of ${agents.length} in a Masiva Labs agent relay. ${CONCISE_ROOM_RULE}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
+      images: i === 0 ? input.images : undefined,
     });
     const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
     turns.push({

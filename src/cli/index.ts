@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import pkg from '../../package.json';
+import { readHookInbox } from '../core/claudeChannel';
+import { resolveRoot } from '../core/paths';
 import { doctor } from './doctor';
 import { init } from './init';
 import { serve } from './serve';
@@ -13,6 +15,7 @@ Usage:
   masivalabs serve [--root DIR]     run the stdio MCP server (agents launch this)
   masivalabs ui [--root DIR] [--port N] [--no-open]   live dashboard
   masivalabs doctor [--root DIR] [--json]   diagnose server, agents, timeouts & rules
+  masivalabs hook-inbox [--root DIR] [--agent NAME]   print unread inbox for UserPromptSubmit hook
   masivalabs --demo [--speed N] [--port N] [--no-open]   simulated multi-agent demo
 `;
 
@@ -21,6 +24,7 @@ async function main() {
     allowPositionals: true,
     options: {
       root: { type: 'string' },
+      agent: { type: 'string' },
       force: { type: 'boolean' },
       'link-rules': { type: 'boolean' },
       write: { type: 'boolean' },
@@ -39,6 +43,12 @@ async function main() {
 
   if (cmd === 'serve') return serve({ root: values.root });
   if (cmd === 'doctor') return doctor({ root: values.root, json: values.json });
+  if (cmd === 'hook-inbox') {
+    const root = values.root ? resolveRoot({ root: values.root }) : resolveRoot({ cwd: process.cwd() });
+    const out = readHookInbox(root, values.agent || 'claude-code');
+    if (out) process.stdout.write(`${out}\n`);
+    return;
+  }
   if (cmd === 'init') return init({ root: values.root, force: values.force, linkRules: values['link-rules'], write: values.write });
   if (!cmd || cmd === 'ui' || values.demo) {
     return ui({ root: values.root, port: values.port, noOpen: values['no-open'], demo: values.demo, speed: values.speed });

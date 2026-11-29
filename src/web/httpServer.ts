@@ -16,6 +16,7 @@ import {
 } from '../core/apiRunner';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { MCP_IDE_AGENTS, describeAgent, normalizeAgent } from '../core/agents';
+import { buildClaudeChannelSetup } from '../core/claudeChannel';
 import { clearServerInfo, writeServerInfo } from '../core/daemon';
 import { DispatcherGuard, resolveDeliveryMode } from '../core/dispatcher';
 import { createMcpServer } from '../mcp/server';
@@ -577,9 +578,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
           configPath: claudeDesktopConfigPath,
           json: { mcpServers: { synergy: entry('claude') } },
         },
-        claudeCode: {
-          command: `claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y masivalabs serve --root "${root}"`,
-        },
+        claudeCode: buildClaudeChannelSetup(root),
         gemini: { configPath: '~/.gemini/settings.json', json: { mcpServers: { synergy: entry('gemini') } } },
         codex: {
           configPath: '~/.codex/config.toml',
@@ -1157,6 +1156,29 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       const designMode = Boolean(body.designMode);
       const designContext = typeof body.designContext === 'string' ? body.designContext : undefined;
       const extraContext = buildLiveContextNote(designContext);
+
+      const rawImageUrls: string[] = [];
+      if (typeof body.image === 'string' && body.image.trim()) rawImageUrls.push(body.image.trim());
+      if (Array.isArray(body.images)) {
+        for (const img of body.images) {
+          if (typeof img === 'string' && img.trim()) rawImageUrls.push(img.trim());
+        }
+      }
+      if (!rawImageUrls.length) {
+        const recent = activeSvc.recentEvents(5);
+        for (let i = recent.length - 1; i >= 0; i--) {
+          const ev = recent[i];
+          if (ev.type === 'human' && ev.image && (ev.text === prompt || Date.now() - ev.ts < 15_000)) {
+            rawImageUrls.push(ev.image);
+            break;
+          }
+        }
+      }
+      const resolvedImages = [...new Set(rawImageUrls)]
+        .map((u) => resolveUploadedImagePath(activeSvc.root, u))
+        .filter((x): x is string => x !== null);
+      const images = resolvedImages.length ? resolvedImages : undefined;
+
       if (Boolean(body.sync)) {
         const result = await runOrchestration(activeSvc, {
           mode,
@@ -1166,11 +1188,12 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
           mcpTarget,
           extraContext,
           designMode,
+          images,
         });
         scheduleTick();
         return json(res, 200, result);
       }
-      runOrchestration(activeSvc, { mode, prompt, agents, allowWrite, mcpTarget, extraContext, designMode })
+      runOrchestration(activeSvc, { mode, prompt, agents, allowWrite, mcpTarget, extraContext, designMode, images })
         .then(() => scheduleTick())
         .catch((err) => console.error('[masiva] orchestrate error:', err));
       return json(res, 200, { ok: true, started: true, mode, agents });

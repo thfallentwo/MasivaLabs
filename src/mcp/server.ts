@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import pkg from '../../package.json';
 import { normalizeAgent } from '../core/agents';
+import { CLAUDE_CHANNEL_CAPABILITY } from '../core/claudeChannel';
 import { createSkill } from '../core/customization';
 import { appendMemoryDecision, buildSharedContextPrompt, recordHandoff, setProjectGoal } from '../core/memory';
 import { queryPerplexityApi } from '../core/perplexity';
@@ -11,6 +12,8 @@ import type { Synergy } from '../core/service';
 export interface McpOptions {
   /** Used when a tool call omits agent_name (set via the SYNERGY_AGENT env var). */
   defaultAgent?: string;
+  /** Expose experimental `claude/channel` capability (defaults to true unless MASIVA_CLAUDE_CHANNEL=0). */
+  enableClaudeChannel?: boolean;
 }
 
 /**
@@ -18,7 +21,13 @@ export interface McpOptions {
  * they are loaded into every agent's context on every turn.
  */
 export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
-  const server = new McpServer({ name: 'synergy', version: pkg.version });
+  const channelEnabled = opts.enableClaudeChannel ?? process.env.MASIVA_CLAUDE_CHANNEL !== '0';
+  const server = channelEnabled
+    ? new McpServer(
+        { name: 'synergy', version: pkg.version },
+        { capabilities: { experimental: { [CLAUDE_CHANNEL_CAPABILITY]: {} } } },
+      )
+    : new McpServer({ name: 'synergy', version: pkg.version });
   const used = new Set<string>();
   const who = (name?: string) => {
     const a = normalizeAgent(name ?? opts.defaultAgent);
@@ -242,5 +251,5 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
     for (const a of used) svc.releaseAgentLocks(a);
   };
 
-  return { server, releaseAll };
+  return { server, releaseAll, channelEnabled };
 }
