@@ -20,7 +20,7 @@ const LINK_LINE = 'Coordinate with other agents: follow SYNERGY_RULES.md (synerg
 export function mcpEntry(root: string, agent: string) {
   return {
     command: 'npx',
-    args: ['-y', 'synergy-mcp', 'serve', '--root', root],
+    args: ['-y', 'masivalabs', 'serve', '--root', root],
     env: { SYNERGY_AGENT: agent },
   };
 }
@@ -69,7 +69,7 @@ export function init(opts: InitOptions = {}): void {
   const j = (a: string) => JSON.stringify({ mcpServers: { synergy: mcpEntry(root, a) } }, null, 2);
   say('\nConnect your agents (verify syntax against each client\u2019s docs):\n');
   say('Claude Code:');
-  say(`  claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y synergy-mcp serve --root "${root}"\n`);
+  say(`  claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y masivalabs serve --root "${root}"\n`);
   say('Cursor (.cursor/mcp.json):');
   say(j('cursor') + '\n');
   say('Gemini CLI (~/.gemini/settings.json or .gemini/settings.json):');
@@ -77,7 +77,7 @@ export function init(opts: InitOptions = {}): void {
   say('Codex (~/.codex/config.toml):');
   say('  [mcp_servers.synergy]');
   say('  command = "npx"');
-  say(`  args = ["-y", "synergy-mcp", "serve", "--root", "${root.replace(/\\/g, '\\\\')}"]`);
+  say(`  args = ["-y", "masivalabs", "serve", "--root", "${root.replace(/\\/g, '\\\\')}"]`);
   say('  env = { SYNERGY_AGENT = "codex" }\n');
-  say('Then tell each agent to read SYNERGY_RULES.md. Dashboard: npx synergy-mcp ui');
+  say('Then tell each agent to read SYNERGY_RULES.md. Dashboard: npx masivalabs ui');
 }

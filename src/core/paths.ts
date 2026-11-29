@@ -48,7 +48,7 @@ export function requireRoot(opts: { root?: string; cwd?: string } = {}): string 
   if (process.env.SYNERGY_DIR) return path.resolve(process.env.SYNERGY_DIR);
   const found = findRoot(opts.cwd ?? process.cwd());
   if (!found) {
-    throw new Error('No .synergy/ directory found. Run `npx synergy-mcp init` in your project, or pass --root <dir>.');
+    throw new Error('No .synergy/ directory found. Run `npx masivalabs init` in your project, or pass --root <dir>.');
   }
   return found;
 }

@@ -451,7 +451,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       const root = activeSvc.root;
       const entry = (ag: string) => ({
         command: 'npx',
-        args: ['-y', 'synergy-mcp', 'serve', '--root', root],
+        args: ['-y', 'masivalabs', 'serve', '--root', root],
         env: { SYNERGY_AGENT: ag },
       });
       const claudeDesktopConfigPath =
@@ -470,12 +470,12 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
           json: { mcpServers: { synergy: entry('claude') } },
         },
         claudeCode: {
-          command: `claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y synergy-mcp serve --root "${root}"`,
+          command: `claude mcp add synergy -e SYNERGY_AGENT=claude-code -- npx -y masivalabs serve --root "${root}"`,
         },
         gemini: { configPath: '~/.gemini/settings.json', json: { mcpServers: { synergy: entry('gemini') } } },
         codex: {
           configPath: '~/.codex/config.toml',
-          toml: `[mcp_servers.synergy]\ncommand = "npx"\nargs = ["-y", "synergy-mcp", "serve", "--root", "${root.replace(/\\/g, '\\\\')}"]\nenv = { SYNERGY_AGENT = "codex" }`,
+          toml: `[mcp_servers.synergy]\ncommand = "npx"\nargs = ["-y", "masivalabs", "serve", "--root", "${root.replace(/\\/g, '\\\\')}"]\nenv = { SYNERGY_AGENT = "codex" }`,
         },
       });
     }
@@ -872,7 +872,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         ...prevServers,
         synergy: {
           command: 'npx',
-          args: ['-y', 'synergy-mcp', 'serve', '--root', activeSvc.root],
+          args: ['-y', 'masivalabs', 'serve', '--root', activeSvc.root],
           env: { SYNERGY_AGENT: agentKey },
         },
       };

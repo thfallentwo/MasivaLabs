@@ -1,4 +1,4 @@
-# Masiva Labs (`synergy-mcp`)
+# Masiva Labs (`masivalabs`)
 
 Local-first **multi-agent coding workspace & MCP server**. Connect your IDE agents (Antigravity, Cursor, Claude Code) with runnable CLI/API/local models (Codex CLI, Claude CLI, Gemini CLI, OpenAI, DeepSeek, Perplexity, Ollama) inside one shared project room — with **zero-copy-paste context handoff**, **multi-turn code + review loops**, and **advisory file locks**.
 
@@ -17,13 +17,13 @@ npm run build
 npm link
 
 # Inside any project repository:
-masiva init       # or: synergy init
-masiva ui         # starts local dashboard + HTTP/SSE server
+npx masivalabs init    # or: masivalabs init
+npx masivalabs ui      # starts local dashboard + HTTP/SSE server
 ```
 
 ## Connecting Agents via MCP
 
-Run `masiva serve --root /path/to/repo` (or inspect `GET /api/mcp/setup` while the UI is running) for ready-to-paste configs:
+Run `masivalabs serve --root /path/to/repo` (or inspect `GET /api/mcp/setup` while the UI is running) for ready-to-paste configs:
 
 | Client | Config Location | `SYNERGY_AGENT` |
 | :--- | :--- | :--- |
@@ -40,7 +40,7 @@ Example JSON (`mcpServers`):
   "mcpServers": {
     "synergy": {
       "command": "npx",
-      "args": ["-y", "synergy-mcp", "serve", "--root", "/path/to/your/repo"],
+      "args": ["-y", "masivalabs", "serve", "--root", "/path/to/your/repo"],
       "env": {
         "SYNERGY_AGENT": "antigravity"
       }

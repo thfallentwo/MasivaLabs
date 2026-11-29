@@ -108,7 +108,7 @@ function scanSkillsDir(dir: string, source: SkillInfo['source'], out: SkillInfo[
       seen.add(name);
       out.push({
         name,
-        description: fm.description || 'Skill instructions available in Agora',
+        description: fm.description || 'Skill instructions available in Masiva Labs',
         source,
         agent: fm.agent ?? null,
         scriptCount: countFilesIn(path.join(skillDir, 'scripts')),

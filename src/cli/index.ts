@@ -5,13 +5,13 @@ import { init } from './init';
 import { serve } from './serve';
 import { ui } from './ui';
 
-const HELP = `synergy ${pkg.version} - a group chat for AI coding agents
+const HELP = `masivalabs ${pkg.version} - Masiva Labs multi-agent workspace & MCP server
 
 Usage:
-  synergy init [--root DIR] [--force] [--link-rules] [--write]
-  synergy serve [--root DIR]     run the stdio MCP server (agents launch this)
-  synergy ui [--root DIR] [--port N] [--no-open]   live dashboard
-  synergy --demo [--speed N] [--port N] [--no-open]   simulated multi-agent demo
+  masivalabs init [--root DIR] [--force] [--link-rules] [--write]
+  masivalabs serve [--root DIR]     run the stdio MCP server (agents launch this)
+  masivalabs ui [--root DIR] [--port N] [--no-open]   live dashboard
+  masivalabs --demo [--speed N] [--port N] [--no-open]   simulated multi-agent demo
 `;
 
 async function main() {
@@ -44,6 +44,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`[synergy] ${e instanceof Error ? e.message : e}`);
+  console.error(`[masivalabs] ${e instanceof Error ? e.message : e}`);
   process.exit(1);
 });

@@ -1,10 +1,11 @@
 {
-  "name": "synergy-mcp",
+  "name": "masivalabs",
   "version": "1.0.0",
-  "description": "Masiva Labs (synergy-mcp): local multi-agent coding orchestrator + ultra-low-token MCP server with shared project memory and file locks.",
+  "description": "Masiva Labs: local multi-agent coding orchestrator + ultra-low-token MCP server with shared project memory and file locks.",
   "type": "module",
   "license": "MIT",
   "bin": {
+    "masivalabs": "dist/cli/index.js",
     "masiva": "dist/cli/index.js",
     "synergy": "dist/cli/index.js",
     "agora": "dist/cli/index.js"

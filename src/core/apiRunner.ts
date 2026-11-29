@@ -58,7 +58,7 @@ function readKeyAndModel(root: string, provider: string): { key: string; model: 
   }
 }
 
-/** Check whether an agent has a direct local API key stored for Agora runner calls. */
+/** Check whether an agent has a direct local API key stored for Masiva Labs runner calls. */
 export function hasAgentApiKey(root: string, agentRaw: string): boolean {
   const provider = AGENT_PROVIDER_MAP[normalizeAgent(agentRaw)];
   return provider ? readKeyAndModel(root, provider) !== null : false;
@@ -308,7 +308,7 @@ export async function isOllamaRunning(fetchImpl: typeof fetch = fetch): Promise<
 
 export async function runOllamaCall(
   prompt: string,
-  systemPrompt = 'You are an AI assistant collaborating inside Agora. Reply concisely.',
+  systemPrompt = 'You are an AI assistant collaborating inside Masiva Labs. Reply concisely.',
   fetchImpl: typeof fetch = fetch,
   preferredModel?: string,
 ): Promise<{ text: string | null; error?: string }> {
@@ -412,7 +412,7 @@ export function runAgentCliWithError(
   root: string,
   agentRaw: string,
   prompt: string,
-  systemPrompt = 'You are an AI assistant collaborating inside Agora. Reply concisely and clearly.',
+  systemPrompt = 'You are an AI assistant collaborating inside Masiva Labs. Reply concisely and clearly.',
   timeoutMs = 120_000,
   opts?: CliRunOptions,
 ): Promise<{ text: string | null; error?: string }> {
@@ -498,7 +498,7 @@ export async function runAgentCliCall(
   root: string,
   agentRaw: string,
   prompt: string,
-  systemPrompt = 'You are an AI assistant collaborating inside Agora. Reply concisely and clearly.',
+  systemPrompt = 'You are an AI assistant collaborating inside Masiva Labs. Reply concisely and clearly.',
   timeoutMs = 120_000,
   opts?: CliRunOptions,
 ): Promise<string | null> {
@@ -511,7 +511,7 @@ export async function runAgentApiCall(
   root: string,
   agentRaw: string,
   prompt: string,
-  systemPrompt = 'You are an AI assistant collaborating inside Agora. Reply concisely and clearly.',
+  systemPrompt = 'You are an AI assistant collaborating inside Masiva Labs. Reply concisely and clearly.',
   modelOverride?: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | null> {
