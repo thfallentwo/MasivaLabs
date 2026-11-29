@@ -10,12 +10,14 @@ import {
   hasAgentApiKey,
   hasAgentCli,
   hasReadyAgentCli,
+  killAllActiveCliProcesses,
   runAgentUnified,
   setupAgentCli,
 } from '../core/apiRunner';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { MCP_IDE_AGENTS, describeAgent, normalizeAgent } from '../core/agents';
 import { clearServerInfo, writeServerInfo } from '../core/daemon';
+import { DispatcherGuard, resolveDeliveryMode } from '../core/dispatcher';
 import { createMcpServer } from '../mcp/server';
 import {
   appendMemoryDecision,
@@ -55,7 +57,7 @@ import { Synergy } from '../core/service';
 import { openDb } from '../core/store';
 import { translatePrompt } from '../core/translate';
 import { listProjectFiles } from '../core/tree';
-import type { AgentView, CommandRow, ProjectMeta, StateSnapshot, UsageItem } from '../core/types';
+import type { AgentView, CommandRow, PermissionProfile, ProjectMeta, StateSnapshot, UsageItem } from '../core/types';
 import { collectUsageWindow } from '../core/usage';
 import {
   addWorkflowAttachment,
@@ -229,6 +231,11 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     data: { resetInMs: 0, items: [] },
   };
   const turnStats = new Map<string, { tokens: number; dur: number }>();
+  const dispatcher = new DispatcherGuard({
+    onPauseAll: () => {
+      killAllActiveCliProcesses();
+    },
+  });
   const mcpConnections = new Map<
     string,
     { agent: string; sessionId?: string; connectedAt: string; lastSeen: number; transport: 'http-mcp' }
@@ -283,9 +290,11 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         if (oa.last_summary) cur.last_summary = oa.last_summary;
       }
     }
+    const liveMcpSet = new Set<string>();
     for (const mc of listMcpConnections()) {
       const mappedStatus: AgentView['status'] =
         mc.status === 'connected' ? 'working' : mc.status === 'idle' ? 'idle' : 'offline';
+      if (mc.status === 'connected' || mc.status === 'idle') liveMcpSet.add(mc.agent);
       const cur = byName.get(mc.agent);
       if (!cur) {
         const desc = describeAgent(mc.agent);
@@ -308,18 +317,28 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         cur.last_seen = Math.max(cur.last_seen, mc.lastSeen);
       }
     }
-    return { ...state, agents: [...byName.values()] };
+    const agents = [...byName.values()].map((a) => {
+      const dm = resolveDeliveryMode(a.name, {
+        hasApiKey: hasAgentApiKey(activeSvc.root, a.name),
+        isOllamaRunning: false,
+        hasReadyCli: hasReadyAgentCli(a.name),
+        hasLiveMcp: liveMcpSet.has(a.name),
+      });
+      return { ...a, deliveryMode: dm.mode, deliveryLabel: dm.label };
+    });
+    return { ...state, agents, pausedAll: dispatcher.isPausedAll() };
   };
 
   const snapshot = () => {
     const state = mergedState();
     const sig = JSON.stringify({
-      a: state.agents.map((a) => [a.name, a.status, a.added, a.removed, a.last_file, a.last_summary]),
+      a: state.agents.map((a) => [a.name, a.status, a.deliveryMode, a.added, a.removed, a.last_file, a.last_summary]),
       l: state.locks.map((l) => [l.file, l.agent]),
       c: state.pendingCommands.map((c) => [c.id, c.status]),
       t: state.trustedAgents,
       r: state.pendingResearch.map((r) => [r.id, r.status]),
       p: state.pausedAgents,
+      pa: state.pausedAll,
       ro: state.roles.map((r) => [r.id, r.title, r.agent]),
       ch: [state.activeChatId, state.chats.map((c) => [c.id, c.title, c.archived, c.cleared_at, c.incognito, c.named_by, c.pinned, c.live_sessions])],
       pr: projectRev,
@@ -372,7 +391,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
   };
 
   const bridgeAgentAsks = () => {
-    if (!shouldObserve) return;
+    if (!shouldObserve || dispatcher.isPausedAll()) return;
     const maxNow = activeSvc.maxId();
     if (maxNow <= lastBridgedEventId) {
       if (maxNow < lastBridgedEventId) lastBridgedEventId = maxNow;
@@ -385,13 +404,30 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     for (const ev of fresh) {
       if (ev.type !== 'ask' || ev.agent === 'human' || ev.reply_to != null || !ev.to_agent) continue;
       if (ev.to_agent === 'human' || ev.to_agent === 'all') continue;
-      const targets = ev.to_agent
+      const candidateTargets = ev.to_agent
         .split(',')
         .map((x) => x.trim())
         .filter((t) => t && !MCP_IDE_AGENTS.has(t) && t !== ev.agent && !pausedSet.has(t) && !prefs[t]?.disabled)
         .filter((t) => hasAgentApiKey(activeSvc.root, t) || t === 'ollama' || hasReadyAgentCli(t));
-      if (!targets.length) continue;
-      dispatchAgentMessage(targets, `[Message from ${ev.agent}]: ${ev.text}`, false, {
+      const allowedTargets: string[] = [];
+      for (const t of candidateTargets) {
+        const chain = dispatcher.checkAgentChain(ev.agent, t);
+        if (chain.allowed) {
+          allowedTargets.push(t);
+        } else {
+          try {
+            activeSvc.postNotice(
+              'system',
+              `[Döngü Sınırı] ${ev.agent} ↔ ${t} arası otomatik mesaj zinciri durduruldu (${chain.reason}).`,
+            );
+            scheduleTick();
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      if (!allowedTargets.length) continue;
+      dispatchAgentMessage(allowedTargets, `[Message from ${ev.agent}]: ${ev.text}`, false, {
         replyTarget: ev.agent,
         replyTo: ev.id,
       });
@@ -506,6 +542,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/api/agents/prefs') return json(res, 200, { prefs: readAgentPrefs(), profileStats: readProfileStats() });
     if (p === '/api/agents/cli-status') return json(res, 200, { cli: await getCliStatusList() });
     if (p === '/api/agents/catalog') return json(res, 200, { agents: await getAgentCatalog(activeSvc.root) });
+    if (p === '/api/dispatcher/status') return json(res, 200, dispatcher.status());
     if (p === '/api/memory') {
       const memory = readProjectMemory(activeSvc.root);
       const diffSummary = getGitDiffSummary(activeSvc.root, 3000);
@@ -600,6 +637,9 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     visualApproved: boolean,
     replyOpts?: { replyTarget?: string; replyTo?: number; images?: string[] },
   ): string | undefined {
+    if (dispatcher.isPausedAll()) {
+      return 'Tüm ajan uyandırmaları duraklatıldı (Pause all aktif).';
+    }
     const prefs = readAgentPrefs();
     const srcList = readProjectSources(activeSvc.root).map((s) => s.name);
     const srcNote = srcList.length ? ` Available project sources in .synergy/sources/: ${srcList.join(', ')}.` : '';
@@ -651,12 +691,37 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         }
       };
 
-      runAgentUnified(activeSvc.root, target, fullPrompt, {
-        systemPrompt: sys,
-        mode: 'advisory',
-        images: replyOpts?.images,
-      })
-        .then((r) => deliver(r.ok ? r.reply ?? null : r.error ? `[${r.transport === 'cli' ? 'CLI Hatası' : 'Ajan Hatası'}] ${r.error}` : null))
+      dispatcher
+        .schedule(target, () =>
+          runAgentUnified(activeSvc.root, target, fullPrompt, {
+            systemPrompt: sys,
+            mode: 'advisory',
+            permissionProfile: ap?.permissionProfile ?? 'read_only',
+            images: replyOpts?.images,
+          }),
+        )
+        .then((sched) => {
+          if (!sched.executed) {
+            if (sched.blockedReason) {
+              try {
+                activeSvc.postNotice('system', `[Dispatcher] ${target}: ${sched.blockedReason}`);
+                scheduleTick();
+              } catch {
+                /* ignore */
+              }
+            }
+            return;
+          }
+          const r = sched.result;
+          if (!r) return;
+          deliver(
+            r.ok
+              ? r.reply ?? null
+              : r.error
+                ? `[${r.transport === 'cli' ? 'CLI Hatası' : 'Ajan Hatası'}] ${r.error}`
+                : null,
+          );
+        })
         .catch(() => {});
     }
 
@@ -735,6 +800,8 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
           message: body.message !== undefined ? String(body.message) : undefined,
           selectedModel: body.selectedModel !== undefined ? String(body.selectedModel) : undefined,
           reasoningEffort: body.reasoningEffort !== undefined ? String(body.reasoningEffort) : undefined,
+          permissionProfile:
+            body.permissionProfile !== undefined ? (String(body.permissionProfile) as PermissionProfile) : undefined,
         }),
       });
     }
@@ -856,6 +923,11 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       return json(res, 200, { ok: true, projects: list });
     }
     if (p === '/api/agent/pause') return json(res, 200, activeSvc.setAgentPaused(String(body.agent ?? ''), Boolean(body.paused)));
+    if (p === '/api/dispatcher/pause') {
+      const st = dispatcher.setPausedAll(Boolean(body.paused));
+      scheduleTick();
+      return json(res, 200, st);
+    }
     if (p === '/api/settings/perplexity') return json(res, 200, savePerplexityKey(activeSvc.root, String(body.apiKey ?? '')));
     if (p === '/api/settings/api-keys') {
       const provider = String(body.provider ?? '');
@@ -1237,6 +1309,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
         clearInterval(timer);
         clearInterval(wfTimer);
         clearInterval(heartbeat);
+        dispatcher.setPausedAll(true);
         if (serverJsonRoot) clearServerInfo(serverJsonRoot, process.pid);
         for (const c of clients) c.res.end();
         clients.clear();

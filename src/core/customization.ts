@@ -250,7 +250,12 @@ function writeAgentPrefs(map: AgentPrefsMap): AgentPrefsMap {
 
 export function updateAgentPref(
   agent: string,
-  patch: Partial<Pick<AgentPrefEntry, 'customName' | 'disabled' | 'behavior' | 'message' | 'selectedModel' | 'reasoningEffort'>>,
+  patch: Partial<
+    Pick<
+      AgentPrefEntry,
+      'customName' | 'disabled' | 'behavior' | 'message' | 'selectedModel' | 'reasoningEffort' | 'permissionProfile'
+    >
+  >,
 ): AgentPrefsMap {
   const key = normalizeAgent(agent);
   const map = readAgentPrefs();
@@ -263,6 +268,11 @@ export function updateAgentPref(
   if (patch.reasoningEffort !== undefined) {
     const eff = String(patch.reasoningEffort).trim().toLowerCase();
     cur.reasoningEffort = /^(low|medium|high|xhigh|max|ultra)$/.test(eff) ? eff : undefined;
+  }
+  if (patch.permissionProfile !== undefined) {
+    const prof = String(patch.permissionProfile).trim().toLowerCase();
+    cur.permissionProfile =
+      prof === 'read_only' || prof === 'workspace_write' || prof === 'full_auto' ? prof : undefined;
   }
   map[key] = cur;
   return writeAgentPrefs(map);

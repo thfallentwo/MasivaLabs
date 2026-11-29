@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { CATALOG_AGENTS, describeAgent, MCP_IDE_AGENTS, normalizeAgent, type AgentCapability } from './agents';
 import { readAgentPrefs } from './customization';
+import { resolveDeliveryMode } from './dispatcher';
+import type { DeliveryLabel, DeliveryMode, PermissionProfile } from './types';
 
 export const AGENT_PROVIDER_MAP: Record<string, string> = {
   codex: 'openai',
@@ -68,7 +70,17 @@ export interface CliRunOptions {
   model?: string;
   effort?: string;
   mode?: 'advisory' | 'workspace_write';
+  permissionProfile?: PermissionProfile;
+  stallTimeoutMs?: number;
   images?: string[];
+}
+
+/** Resolve effective permission profile safely (defaults to read_only). */
+export function resolvePermissionProfile(opts?: CliRunOptions): PermissionProfile {
+  const p = opts?.permissionProfile;
+  if (p === 'read_only' || p === 'workspace_write' || p === 'full_auto') return p;
+  if (opts?.mode === 'workspace_write') return 'workspace_write';
+  return 'read_only';
 }
 
 /** Return the default CLI timeout in ms, respecting MASIVA_CLI_TIMEOUT_MS if valid (>= 5000ms). */
@@ -77,7 +89,27 @@ export function defaultCliTimeoutMs(): number {
   return Number.isFinite(raw) && raw >= 5_000 ? Math.floor(raw) : 180_000;
 }
 
+/** Return the default CLI stall (no-output) timeout in ms, respecting MASIVA_CLI_STALL_MS if valid (>= 5000ms). */
+export function defaultCliStallMs(timeoutMs = defaultCliTimeoutMs()): number {
+  const raw = Number(process.env.MASIVA_CLI_STALL_MS);
+  if (Number.isFinite(raw) && raw >= 5_000) return Math.floor(raw);
+  return Math.min(timeoutMs, 90_000);
+}
+
+const INTERACTIVE_PROMPT_RE =
+  /do you trust|trust this (?:folder|workspace)|press enter|allow this action|approve\?|waiting for approval|\[y\/n\]|\(y\/n\)|enter (?:your )?api key|please authenticate|login required|continue\?\s*\[y\/n\]/i;
+
+/** Detect interactive prompts waiting for confirmation/auth/stdin in CLI output. */
+export function detectInteractivePrompt(text: string): string | null {
+  const m = text.match(INTERACTIVE_PROMPT_RE);
+  return m ? m[0] : null;
+}
+
+const activeCliChildren = new Set<ReturnType<typeof spawn>>();
+let exitCleanupRegistered = false;
+
 function killProcessTree(child: ReturnType<typeof spawn>): void {
+  activeCliChildren.delete(child);
   if (process.platform === 'win32' && child.pid) {
     try {
       execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
@@ -90,6 +122,31 @@ function killProcessTree(child: ReturnType<typeof spawn>): void {
   } catch {
     /* ignore */
   }
+}
+
+function trackCliChild(child: ReturnType<typeof spawn>): void {
+  activeCliChildren.add(child);
+  if (!exitCleanupRegistered) {
+    exitCleanupRegistered = true;
+    process.once('exit', () => {
+      killAllActiveCliProcesses();
+    });
+  }
+}
+
+/** Return the count of currently tracked active headless CLI child processes. */
+export function activeCliProcessCount(): number {
+  return activeCliChildren.size;
+}
+
+/** Terminate all tracked active headless CLI child processes to prevent zombies. */
+export function killAllActiveCliProcesses(): number {
+  const snapshot = [...activeCliChildren];
+  for (const child of snapshot) {
+    killProcessTree(child);
+  }
+  activeCliChildren.clear();
+  return snapshot.length;
 }
 
 interface CliSpec {
@@ -137,33 +194,56 @@ function pickCodexModel(): string | null {
 const AGENT_CLI_SPECS: Record<string, CliSpec> = {
   claude: {
     bin: 'claude',
-    args: (_p, _o, opts) => [
-      '-p',
-      '--output-format',
-      'text',
-      ...(opts?.model ? ['--model', opts.model] : []),
-      ...(opts?.effort ? ['--effort', opts.effort] : []),
-    ],
+    args: (_p, _o, opts) => {
+      const prof = resolvePermissionProfile(opts);
+      const permMode = prof === 'full_auto' ? 'auto' : prof === 'workspace_write' ? 'acceptEdits' : 'plan';
+      return [
+        '-p',
+        '--output-format',
+        'text',
+        '--permission-mode',
+        permMode,
+        ...(opts?.model ? ['--model', opts.model] : []),
+        ...(opts?.effort ? ['--effort', opts.effort] : []),
+      ];
+    },
     useStdin: true,
     installCmd: 'npm install -g @anthropic-ai/claude-code',
     loginCmd: 'claude',
   },
   'claude-code': {
     bin: 'claude',
-    args: (_p, _o, opts) => [
-      '-p',
-      '--output-format',
-      'text',
-      ...(opts?.model ? ['--model', opts.model] : []),
-      ...(opts?.effort ? ['--effort', opts.effort] : []),
-    ],
+    args: (_p, _o, opts) => {
+      const prof = resolvePermissionProfile(opts);
+      const permMode = prof === 'full_auto' ? 'auto' : prof === 'workspace_write' ? 'acceptEdits' : 'plan';
+      return [
+        '-p',
+        '--output-format',
+        'text',
+        '--permission-mode',
+        permMode,
+        ...(opts?.model ? ['--model', opts.model] : []),
+        ...(opts?.effort ? ['--effort', opts.effort] : []),
+      ];
+    },
     useStdin: true,
     installCmd: 'npm install -g @anthropic-ai/claude-code',
     loginCmd: 'claude',
   },
   gemini: {
     bin: 'gemini',
-    args: (_p, _o, opts) => ['--skip-trust', '-p', 'Respond_to_stdin', ...(opts?.model ? ['-m', opts.model] : [])],
+    args: (_p, _o, opts) => {
+      const prof = resolvePermissionProfile(opts);
+      const approval = prof === 'full_auto' ? 'yolo' : prof === 'workspace_write' ? 'auto_edit' : 'plan';
+      return [
+        '--skip-trust',
+        '--approval-mode',
+        approval,
+        '-p',
+        'Respond_to_stdin',
+        ...(opts?.model ? ['-m', opts.model] : []),
+      ];
+    },
     useStdin: true,
     installCmd: 'npm install -g @google/gemini-cli',
     loginCmd: 'gemini',
@@ -172,12 +252,19 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
     bin: 'codex',
     args: (_p, outFile, opts) => {
       const m = opts?.model || pickCodexModel();
+      const prof = resolvePermissionProfile(opts);
+      const permFlags =
+        prof === 'full_auto'
+          ? ['--full-auto']
+          : prof === 'workspace_write'
+            ? ['--sandbox', 'workspace-write', '--full-auto']
+            : ['--sandbox', 'read-only'];
       const imgs = (opts?.images ?? []).filter((p) => typeof p === 'string' && p.trim().length > 0);
       const imgFlags = imgs.flatMap((p) => ['-i', quoteWinArg(p)]);
       return [
         'exec',
         '--skip-git-repo-check',
-        ...(opts?.mode === 'workspace_write' ? ['--full-auto'] : []),
+        ...permFlags,
         '--ephemeral',
         '--ignore-user-config',
         '--color',
@@ -481,45 +568,95 @@ export function runAgentCliWithError(
     }
   };
 
+  const stallMs =
+    opts?.stallTimeoutMs && Number.isFinite(opts.stallTimeoutMs) && opts.stallTimeoutMs >= 5_000
+      ? Math.floor(opts.stallTimeoutMs)
+      : defaultCliStallMs(timeoutMs);
+
   return new Promise((resolve) => {
     let out = '';
     let errOut = '';
     let settled = false;
+    let lastActivityAt = Date.now();
     const child = spawn(spec.bin, spec.args(fullPrompt, outFile, opts), {
       cwd: root,
       stdio: [spec.useStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       shell: process.platform === 'win32',
       windowsHide: true,
     });
+    trackCliChild(child);
     if (spec.useStdin && child.stdin) {
       child.stdin.write(fullPrompt);
       child.stdin.end();
     }
+
+    const cleanup = (kill = false) => {
+      clearTimeout(timer);
+      clearInterval(stallTimer);
+      activeCliChildren.delete(child);
+      if (kill) killProcessTree(child);
+    };
+
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      killProcessTree(child);
+      cleanup(true);
       const reply = (readOutFile() || out.trim()).slice(0, 3000);
-      resolve({ text: reply || null, error: reply ? undefined : `CLI zaman aşımına uğradı (${Math.round(timeoutMs / 1000)}sn)` });
+      resolve({
+        text: reply || null,
+        error: reply ? undefined : `CLI zaman aşımına uğradı (${Math.round(timeoutMs / 1000)}sn)`,
+      });
     }, timeoutMs);
 
-    child.stdout?.on('data', (d: Buffer) => {
-      if (out.length < 16_000) out += d.toString('utf8');
-    });
-    child.stderr?.on('data', (d: Buffer) => {
-      if (errOut.length < 4000) errOut += d.toString('utf8');
-    });
+    const checkInterval = Math.min(2000, Math.max(250, Math.floor(stallMs / 4)));
+    const stallTimer = setInterval(() => {
+      if (settled) return;
+      if (Date.now() - lastActivityAt >= stallMs) {
+        settled = true;
+        cleanup(true);
+        const reply = (readOutFile() || out.trim()).slice(0, 3000);
+        resolve({
+          text: reply || null,
+          error: reply
+            ? undefined
+            : `CLI yanıt vermeden takıldı (${Math.round(stallMs / 1000)}sn boyunca çıktı yok)`,
+        });
+      }
+    }, checkInterval);
+    stallTimer.unref();
+
+    const handleChunk = (chunk: string, isErr: boolean) => {
+      lastActivityAt = Date.now();
+      if (isErr) {
+        if (errOut.length < 4000) errOut += chunk;
+      } else if (out.length < 16_000) {
+        out += chunk;
+      }
+      const promptHit = detectInteractivePrompt(chunk);
+      if (promptHit && !settled) {
+        settled = true;
+        cleanup(true);
+        readOutFile();
+        resolve({
+          text: null,
+          error: `CLI etkileşimli onay/giriş bekliyor (takılma tespit edildi): ${promptHit}`,
+        });
+      }
+    };
+
+    child.stdout?.on('data', (d: Buffer) => handleChunk(d.toString('utf8'), false));
+    child.stderr?.on('data', (d: Buffer) => handleChunk(d.toString('utf8'), true));
     child.on('error', (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup(false);
       readOutFile();
       resolve({ text: null, error: err.message });
     });
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup(false);
       const reply = (readOutFile() || out.trim()).slice(0, 3000);
       if (reply) {
         resolve({ text: reply });
@@ -687,6 +824,9 @@ export interface AgentCatalogEntry {
   display: string;
   capability: AgentCapability;
   transport: 'api' | 'cli' | 'ollama' | 'mcp_ide' | 'none';
+  deliveryMode?: DeliveryMode;
+  deliveryLabel?: DeliveryLabel;
+  permissionProfile?: PermissionProfile;
   provider?: string;
   cliInstalled?: boolean;
   cliAuthenticated?: boolean;
@@ -717,13 +857,18 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
     const provider = AGENT_PROVIDER_MAP[ag];
     const cli = cliMap[ag];
     const pref = prefs[ag];
+    const permissionProfile: PermissionProfile = pref?.permissionProfile ?? 'read_only';
 
     if (MCP_IDE_AGENTS.has(ag)) {
+      const dm = resolveDeliveryMode(ag, {});
       out.push({
         agent: ag,
         display: desc.display,
         capability: 'mcp_ide',
         transport: 'mcp_ide',
+        deliveryMode: dm.mode,
+        deliveryLabel: dm.label,
+        permissionProfile,
         provider,
         cliInstalled: cli?.installed,
         cliAuthenticated: cli?.authenticated,
@@ -735,12 +880,16 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
 
     const hasKey = hasAgentApiKey(root, ag);
     if (hasKey && provider) {
+      const dm = resolveDeliveryMode(ag, { hasApiKey: true });
       const models = PROVIDER_MODELS[provider] ?? [];
       out.push({
         agent: ag,
         display: desc.display,
         capability: 'runnable',
         transport: 'api',
+        deliveryMode: dm.mode,
+        deliveryLabel: dm.label,
+        permissionProfile,
         provider,
         models,
         defaultModel: models[0],
@@ -753,11 +902,15 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
     if (ag === 'ollama') {
       const models = cli?.models ?? [];
       if (cli?.running && models.length > 0) {
+        const dm = resolveDeliveryMode(ag, { isOllamaRunning: true });
         out.push({
           agent: ag,
           display: desc.display,
           capability: 'runnable',
           transport: 'ollama',
+          deliveryMode: dm.mode,
+          deliveryLabel: dm.label,
+          permissionProfile,
           cliInstalled: true,
           cliAuthenticated: true,
           models,
@@ -765,11 +918,15 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
           selectedModel: pref?.selectedModel,
         });
       } else {
+        const dm = resolveDeliveryMode(ag, {});
         out.push({
           agent: ag,
           display: desc.display,
           capability: 'unconfigured',
           transport: 'none',
+          deliveryMode: dm.mode,
+          deliveryLabel: dm.label,
+          permissionProfile,
           cliInstalled: cli?.installed ?? false,
           cliAuthenticated: false,
           models: [],
@@ -780,12 +937,16 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
     }
 
     if (cli?.authenticated) {
+      const dm = resolveDeliveryMode(ag, { hasReadyCli: true });
       const models = cli.models ?? [];
       out.push({
         agent: ag,
         display: desc.display,
         capability: 'runnable',
         transport: 'cli',
+        deliveryMode: dm.mode,
+        deliveryLabel: dm.label,
+        permissionProfile,
         provider,
         cliInstalled: cli.installed,
         cliAuthenticated: true,
@@ -799,11 +960,15 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
       continue;
     }
 
+    const dm = resolveDeliveryMode(ag, {});
     out.push({
       agent: ag,
       display: desc.display,
       capability: 'unconfigured',
       transport: 'none',
+      deliveryMode: dm.mode,
+      deliveryLabel: dm.label,
+      permissionProfile,
       provider,
       cliInstalled: cli?.installed ?? false,
       cliAuthenticated: false,
@@ -820,7 +985,14 @@ export async function runAgentUnified(
   root: string,
   agentRaw: string,
   prompt: string,
-  opts?: { systemPrompt?: string; mode?: 'advisory' | 'workspace_write'; timeoutMs?: number; images?: string[] },
+  opts?: {
+    systemPrompt?: string;
+    mode?: 'advisory' | 'workspace_write';
+    permissionProfile?: PermissionProfile;
+    timeoutMs?: number;
+    stallTimeoutMs?: number;
+    images?: string[];
+  },
 ): Promise<UnifiedRunResult> {
   const ag = normalizeAgent(agentRaw);
   const prefs = readAgentPrefs();
@@ -842,10 +1014,14 @@ export async function runAgentUnified(
   }
 
   if (hasReadyAgentCli(ag)) {
+    const effectiveProfile =
+      opts?.permissionProfile ?? ap?.permissionProfile ?? (opts?.mode === 'workspace_write' ? 'workspace_write' : 'read_only');
     const r = await runAgentCliWithError(root, ag, prompt, sys, opts?.timeoutMs ?? defaultCliTimeoutMs(), {
       model: ap?.selectedModel,
       effort: ap?.reasoningEffort,
       mode: opts?.mode ?? 'advisory',
+      permissionProfile: effectiveProfile,
+      stallTimeoutMs: opts?.stallTimeoutMs,
       images: opts?.images,
     });
     if (r.text) return { ok: true, reply: r.text, transport: 'cli' };

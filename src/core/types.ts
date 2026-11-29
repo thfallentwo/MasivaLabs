@@ -71,8 +71,14 @@ export interface AgentRow {
 
 export type AgentStatus = 'working' | 'idle' | 'offline';
 
+export type PermissionProfile = 'read_only' | 'workspace_write' | 'full_auto';
+export type DeliveryMode = 'instant' | 'wake' | 'pull';
+export type DeliveryLabel = 'anında' | 'uyandırılır' | 'sadece okur';
+
 export interface AgentView extends AgentRow {
   status: AgentStatus;
+  deliveryMode?: DeliveryMode;
+  deliveryLabel?: DeliveryLabel;
 }
 
 export interface RoleRow {
@@ -152,6 +158,7 @@ export interface AgentPrefEntry {
   message?: string;
   selectedModel?: string;
   reasoningEffort?: string;
+  permissionProfile?: PermissionProfile;
   totalTokens: number;
   totalWorkMs: number;
   likes: number;
@@ -205,6 +212,7 @@ export interface StateSnapshot {
   trustedAgents: string[];
   pendingResearch: ResearchRow[];
   pausedAgents: string[];
+  pausedAll?: boolean;
   roles: RoleRow[];
   chats: ChatRow[];
   activeChatId: number;
