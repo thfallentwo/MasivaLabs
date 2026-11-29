@@ -253,6 +253,8 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
 
   const token = crypto.randomBytes(16).toString('hex');
   const indexTpl = fs.readFileSync(path.join(opts.uiDir, 'index.html'), 'utf8');
+  const simpleHtmlPath = path.join(opts.uiDir, 'simple.html');
+  const simpleTpl = fs.existsSync(simpleHtmlPath) ? fs.readFileSync(simpleHtmlPath, 'utf8') : null;
   const clients = new Set<Client>();
   let port = 0;
   let usageCache: { key: string; data: { resetInMs: number; items: UsageItem[] } } = {
@@ -516,6 +518,10 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/' || p === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(indexTpl.replace('__SYNERGY_TOKEN__', token));
+    }
+    if ((p === '/simple' || p === '/today') && simpleTpl) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return void res.end(simpleTpl.replace('__SYNERGY_TOKEN__', token));
     }
     if (tryServeStaticAsset(p, res, opts.uiDir, activeSvc.root)) return;
     if (p === '/api/health') {
