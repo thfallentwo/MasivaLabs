@@ -40,6 +40,7 @@ import {
 } from '../core/memory';
 import { getOllamaRecommendation, pullOllamaModel } from '../core/ollamaBootstrap';
 import { runOrchestration, type OrchestrationMode } from '../core/orchestrator';
+import { latestHandoffPacket, readHandoffPackets, recordHandoffPacket } from '../core/handoffPacket';
 import { deleteProjectMission, readProjectMissions, upsertProjectMission } from '../core/projectMissions';
 import {
   accumulateAgentStats,
@@ -539,6 +540,14 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     }
     if (p === '/api/project/sources') return json(res, 200, { sources: readProjectSources(activeSvc.root) });
     if (p === '/api/projects/missions') return json(res, 200, { missions: readProjectMissions(activeSvc.root) });
+    if (p === '/api/projects/handoffs') {
+      const mid = url.searchParams.get('missionId')?.trim() || undefined;
+      const packets = readHandoffPackets(activeSvc.root, mid);
+      return json(res, 200, {
+        packets,
+        latest: mid ? latestHandoffPacket(activeSvc.root, mid) : packets[packets.length - 1] ?? null,
+      });
+    }
     if (p === '/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -903,6 +912,21 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     if (p === '/api/projects/missions/delete') {
       const deleted = deleteProjectMission(activeSvc.root, String(body.id ?? ''));
       return json(res, 200, { deleted, missions: readProjectMissions(activeSvc.root) });
+    }
+    if (p === '/api/projects/handoffs') {
+      const packet = recordHandoffPacket(activeSvc.root, {
+        missionId: String(body.missionId ?? ''),
+        fromAgent: String(body.fromAgent ?? ''),
+        fromRole: body.fromRole ? String(body.fromRole) : undefined,
+        toAgent: body.toAgent ? String(body.toAgent) : undefined,
+        toRole: body.toRole ? String(body.toRole) : undefined,
+        whatChanged: String(body.whatChanged ?? ''),
+        files: Array.isArray(body.files) ? body.files.map(String) : [],
+        openQuestions: Array.isArray(body.openQuestions) ? body.openQuestions.map(String) : [],
+        gitDiffSummary: body.gitDiffSummary ? String(body.gitDiffSummary) : undefined,
+        activeLocks: Array.isArray(body.activeLocks) ? body.activeLocks.map(String) : undefined,
+      });
+      return json(res, 200, { packet, packets: readHandoffPackets(activeSvc.root, packet.missionId) });
     }
     if (p === '/api/project/create') {
       const name = String(body.name ?? '').trim().slice(0, 60);
@@ -1329,6 +1353,13 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         .map((u) => resolveUploadedImagePath(activeSvc.root, u))
         .filter((x): x is string => x !== null);
       const images = resolvedImages.length ? resolvedImages : undefined;
+      const missionId = typeof body.missionId === 'string' && body.missionId.trim() ? body.missionId.trim() : undefined;
+      const roleByAgent =
+        body.roleByAgent && typeof body.roleByAgent === 'object'
+          ? (Object.fromEntries(
+              Object.entries(body.roleByAgent as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')]),
+            ) as Record<string, string>)
+          : undefined;
 
       if (Boolean(body.sync)) {
         const result = await runOrchestration(activeSvc, {
@@ -1340,11 +1371,24 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
           extraContext,
           designMode,
           images,
+          missionId,
+          roleByAgent,
         });
         scheduleTick();
         return json(res, 200, result);
       }
-      runOrchestration(activeSvc, { mode, prompt, agents, allowWrite, mcpTarget, extraContext, designMode, images })
+      runOrchestration(activeSvc, {
+        mode,
+        prompt,
+        agents,
+        allowWrite,
+        mcpTarget,
+        extraContext,
+        designMode,
+        images,
+        missionId,
+        roleByAgent,
+      })
         .then(() => scheduleTick())
         .catch((err) => console.error('[masiva] orchestrate error:', err));
       return json(res, 200, { ok: true, started: true, mode, agents });

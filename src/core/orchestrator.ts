@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import { normalizeAgent } from './agents';
 import { runAgentUnified, type UnifiedRunResult } from './apiRunner';
+import {
+  HANDOFF_OUTPUT_CONTRACT,
+  formatHandoffContextBlock,
+  latestHandoffPacket,
+  parseHandoffFromReply,
+  recordHandoffPacket,
+  type HandoffPacket,
+} from './handoffPacket';
 import { appendMemoryDecision, buildSharedContextPrompt, getGitDiffSummary, recordHandoff } from './memory';
 import type { MasivaLabs } from './service';
 
@@ -22,6 +30,7 @@ export interface OrchestrationResult {
   synthesis?: string;
   diffSummary?: string;
   handoffTo?: string;
+  handoffPackets?: HandoffPacket[];
 }
 
 export type UnifiedRunnerFn = (
@@ -57,6 +66,8 @@ export async function runOrchestration(
     extraContext?: string;
     designMode?: boolean;
     images?: string[];
+    missionId?: string;
+    roleByAgent?: Record<string, string>;
   },
   runnerFn: UnifiedRunnerFn = runAgentUnified,
 ): Promise<OrchestrationResult> {
@@ -74,10 +85,48 @@ export async function runOrchestration(
     ? ' DESIGN MODE ACTIVE: Output a clean, interactive, self-contained HTML + CSS design inside ONE ```html code block (with <style>...</style> inside or inline styles, responsive frames, cards, buttons, and clear readable elements). Briefly explain the design in 1-2 lines outside the block.'
     : '';
   const turns: OrchestrationTurn[] = [];
+  const missionId = input.missionId?.trim() || undefined;
+  const roleByAgent = input.roleByAgent ?? {};
+  const recordedPackets: HandoffPacket[] = [];
+  let activeHandoff: HandoffPacket | null = missionId ? latestHandoffPacket(svc.root, missionId) : null;
+
+  const buildMissionInjection = (): string => {
+    if (!missionId) return '';
+    const liveDiff = getGitDiffSummary(svc.root, 1500);
+    const liveLocks = svc.state().locks.map((l) => ({ file: l.file, agent: l.agent }));
+    const block = formatHandoffContextBlock(activeHandoff, liveDiff, liveLocks);
+    return [block, HANDOFF_OUTPUT_CONTRACT].filter(Boolean).join('\n\n');
+  };
+
+  const captureMissionHandoff = (fromAgent: string, reply: string, toAgent?: string): void => {
+    if (!missionId) return;
+    const parsed = parseHandoffFromReply(reply);
+    const liveDiff = getGitDiffSummary(svc.root, 1500);
+    const liveLocks = svc.state().locks.map((l) => `${l.file}@${l.agent}`);
+    try {
+      const saved = recordHandoffPacket(svc.root, {
+        missionId,
+        fromAgent,
+        fromRole: roleByAgent[fromAgent],
+        toAgent,
+        toRole: toAgent ? roleByAgent[toAgent] : undefined,
+        whatChanged: parsed.whatChanged,
+        files: parsed.files,
+        openQuestions: parsed.openQuestions,
+        gitDiffSummary: liveDiff || undefined,
+        activeLocks: liveLocks.length ? liveLocks : undefined,
+      });
+      activeHandoff = saved;
+      recordedPackets.push(saved);
+    } catch {
+      /* ignore packet store error */
+    }
+  };
 
   if (effectiveMode === 'direct') {
     const ag = agents[0];
-    const fullPrompt = `${sharedContext}\n\nUSER TASK:\n${prompt}`;
+    const missionNote = buildMissionInjection();
+    const fullPrompt = `${sharedContext}\n\nUSER TASK:\n${prompt}${missionNote ? `\n\n${missionNote}` : ''}`;
     const res = await runnerFn(svc.root, ag, fullPrompt, {
       systemPrompt: `You are collaborating inside Masiva Labs. Give a clear, complete engineering response grounded in the project context. ${CONCISE_ROOM_RULE}${designRule}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
@@ -86,7 +135,8 @@ export async function runOrchestration(
     const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
     turns.push({ round: 1, role: 'direct', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error });
     postRoomReply(svc, ag, 'human', text);
-    return { runId, mode: effectiveMode, turns };
+    if (res.ok && res.reply) captureMissionHandoff(ag, res.reply);
+    return { runId, mode: effectiveMode, turns, handoffPackets: recordedPackets.length ? recordedPackets : undefined };
   }
 
   if (effectiveMode === 'debate') {
@@ -148,7 +198,8 @@ export async function runOrchestration(
   if (effectiveMode === 'code_review') {
     const coder = agents[0];
     const reviewer = agents[1];
-    const coderPrompt = `${sharedContext}\n\nIMPLEMENTATION TASK:\n${prompt}\n\nRespect active file locks and summarize files/changes clearly.`;
+    const coderMissionNote = buildMissionInjection();
+    const coderPrompt = `${sharedContext}\n\nIMPLEMENTATION TASK:\n${prompt}\n\nRespect active file locks and summarize files/changes clearly.${coderMissionNote ? `\n\n${coderMissionNote}` : ''}`;
     const codeRes = await runnerFn(svc.root, coder, coderPrompt, {
       systemPrompt: `You are the coder agent in a Code -> Review pipeline. Deliver concrete implementation changes/code. ${CONCISE_ROOM_RULE}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
@@ -164,11 +215,13 @@ export async function runOrchestration(
       error: codeRes.ok ? undefined : codeRes.error,
     });
     postRoomReply(svc, coder, 'human', `[Kodlama Çıktısı${reviewer ? ` -> ${reviewer}` : ''}] ${coderText}`);
+    if (codeRes.ok && codeRes.reply) captureMissionHandoff(coder, codeRes.reply, reviewer);
 
     const diffSummary = getGitDiffSummary(svc.root, 2500);
     let reviewText = '';
     if (reviewer) {
-      const reviewPrompt = `${sharedContext}\n\nORIGINAL TASK:\n${prompt}\n\nCODER (${coder}) OUTPUT:\n${coderText}\n\n${diffSummary ? `GIT DIFF:\n${diffSummary}\n\n` : ''}Audit the implementation for bugs, edge cases, regressions, and security issues.`;
+      const revMissionNote = buildMissionInjection();
+      const reviewPrompt = `${sharedContext}\n\nORIGINAL TASK:\n${prompt}\n\nCODER (${coder}) OUTPUT:\n${coderText}\n\n${diffSummary ? `GIT DIFF:\n${diffSummary}\n\n` : ''}${revMissionNote ? `${revMissionNote}\n\n` : ''}Audit the implementation for bugs, edge cases, regressions, and security issues.`;
       const revRes = await runnerFn(svc.root, reviewer, reviewPrompt, {
         systemPrompt: `You are the code reviewer agent. Report real bugs, edge cases, or PASS clearly. ${CONCISE_ROOM_RULE}`,
         mode: 'advisory',
@@ -183,6 +236,7 @@ export async function runOrchestration(
         error: revRes.ok ? undefined : revRes.error,
       });
       postRoomReply(svc, reviewer, 'human', `[İnceleme (${coder})] ${reviewText}`);
+      if (revRes.ok && revRes.reply) captureMissionHandoff(reviewer, revRes.reply);
     }
 
     const synthesis = reviewText ? `Coder (${coder}): ${coderText.slice(0, 180)} | Review (${reviewer}): ${reviewText.slice(0, 220)}` : coderText.slice(0, 350);
@@ -207,16 +261,27 @@ export async function runOrchestration(
       postRoomReply(svc, reviewer ?? coder, handoffTo, `[HANDOFF] ${prompt} — ${summaryNotes}`);
     }
 
-    return { runId, mode: effectiveMode, turns, synthesis, diffSummary: diffSummary || undefined, handoffTo };
+    return {
+      runId,
+      mode: effectiveMode,
+      turns,
+      synthesis,
+      diffSummary: diffSummary || undefined,
+      handoffTo,
+      handoffPackets: recordedPackets.length ? recordedPackets : undefined,
+    };
   }
 
-  // 'relay': each agent receives the accumulated output from previous steps
+  // 'relay': each agent receives the accumulated output + structured handoff packet from previous steps
   let prevOutput = '';
   for (let i = 0; i < agents.length; i++) {
     const ag = agents[i];
+    const nextAg = agents[i + 1];
+    const missionNote = buildMissionInjection();
     const relayPrompt =
       `${sharedContext}\n\nOVERALL GOAL:\n${prompt}` +
       (prevOutput ? `\n\nPREVIOUS AGENT (${agents[i - 1]}) HANDOFF:\n${prevOutput}` : '') +
+      (missionNote ? `\n\n${missionNote}` : '') +
       `\n\nYour turn (${i + 1}/${agents.length}): advance the solution cleanly.`;
     const res = await runnerFn(svc.root, ag, relayPrompt, {
       systemPrompt: `You are step ${i + 1} of ${agents.length} in a Masiva Labs agent relay. ${CONCISE_ROOM_RULE}`,
@@ -232,8 +297,11 @@ export async function runOrchestration(
       transport: res.transport,
       error: res.ok ? undefined : res.error,
     });
-    postRoomReply(svc, ag, 'human', `[Relay ${i + 1}/${agents.length}${agents[i + 1] ? ` -> ${agents[i + 1]}` : ''}] ${text}`);
-    if (res.ok && res.reply) prevOutput = res.reply;
+    postRoomReply(svc, ag, 'human', `[Relay ${i + 1}/${agents.length}${nextAg ? ` -> ${nextAg}` : ''}] ${text}`);
+    if (res.ok && res.reply) {
+      prevOutput = res.reply;
+      captureMissionHandoff(ag, res.reply, nextAg);
+    }
   }
   const synthesis = prevOutput || turns[turns.length - 1]?.text;
   if (synthesis) {
@@ -243,5 +311,11 @@ export async function runOrchestration(
       /* ignore */
     }
   }
-  return { runId, mode: effectiveMode, turns, synthesis };
+  return {
+    runId,
+    mode: effectiveMode,
+    turns,
+    synthesis,
+    handoffPackets: recordedPackets.length ? recordedPackets : undefined,
+  };
 }
