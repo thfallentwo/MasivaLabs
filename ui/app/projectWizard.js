@@ -377,18 +377,27 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
       `;
     }
 
-    // Step 3: Set up roles (Custom role-agent picker)
+    // Step 3: Set up roles (Custom role-agent picker; Master is required & locked)
+    const masterRole = wiz.roles.find((r) => r.id === 'master');
+    if (masterRole && (!masterRole.agent || !wiz.selectedAgents.includes(masterRole.agent))) {
+      masterRole.agent = wiz.selectedAgents[0] || '';
+    }
+
     const renderRolePicker = (r, idx) => {
       const isOpen = wiz.openRoleIdx === idx;
+      const isMaster = r.id === 'master';
       const assigned = r.agent || '';
       const triggerContent = assigned
         ? `<span class="pw-role-trigger-left"><img src="${esc(agentIconPath(assigned))}" alt="" /><span>${esc(agentDisplay(assigned))}</span></span>`
         : `<span class="pw-role-trigger-left" style="color:var(--text-muted)"><span>— Ajan atanmadı —</span></span>`;
+      const emptyOpt = isMaster
+        ? ''
+        : `<button type="button" class="pw-role-opt ${!assigned ? 'active' : ''}" data-pick-role-idx="${idx}" data-pick-role-agent="">
+             <span>— Ajan atanmadı —</span>
+           </button>`;
       const menuHtml = isOpen
         ? `<div class="pw-role-menu">
-            <button type="button" class="pw-role-opt ${!assigned ? 'active' : ''}" data-pick-role-idx="${idx}" data-pick-role-agent="">
-              <span>— Ajan atanmadı —</span>
-            </button>
+            ${emptyOpt}
             ${wiz.selectedAgents
               .map(
                 (ag) => `
@@ -414,7 +423,7 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
 
     return `
       <h3 class="pw-title">Set up roles</h3>
-      <p class="pw-sub">Sabit rollere yalnızca seçtiğin ajanları ata, açıklama ekle veya yeni rol oluştur.</p>
+      <p class="pw-sub">Sabit rollere yalnızca seçtiğin ajanları ata, açıklama ekle veya yeni rol oluştur. <strong>Master</strong> boş bırakılamaz.</p>
       <div class="pw-role-list">
         ${wiz.roles
           .map(
@@ -425,7 +434,7 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
               ${
                 !r.fixed
                   ? `<button type="button" class="pw-mini-btn danger" data-del-role="${idx}" style="width:fit-content;padding:2px 7px;font-size:10.5px">Sil</button>`
-                  : `<span style="font-size:10.5px;color:var(--text-dim)">Sabit Rol</span>`
+                  : `<span style="font-size:10.5px;color:${r.id === 'master' ? 'var(--accent)' : 'var(--text-dim)'}">${r.id === 'master' ? 'Kilitli · Master' : 'Sabit Rol'}</span>`
               }
             </div>
             <div class="pw-role-fields">

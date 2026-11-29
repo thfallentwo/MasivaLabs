@@ -9,6 +9,7 @@ import { appendMemoryDecision, buildSharedContextPrompt, recordHandoff, setProje
 import { queryPerplexityApi } from '../core/perplexity';
 import { ACTIONS } from '../core/protocol';
 import { APPROVAL_CATEGORIES, type MasivaLabs } from '../core/service';
+import { buildTeamAwarenessPrompt } from '../core/teamAwareness';
 
 export interface McpOptions {
   /** Used when a tool call omits agent_name (set via the MASIVALABS_AGENT env var). */
@@ -168,7 +169,9 @@ export function createMcpServer(svc: MasivaLabs, opts: McpOptions = {}) {
     (a) =>
       reply(() => {
         const whoAgent = who(a.agent_name);
-        return buildSharedContextPrompt(svc, { includeDiff: a.include_diff !== false, maxEvents: 10 }) + svc.unreadDigest(whoAgent);
+        const awareness = buildTeamAwarenessPrompt(svc.root, whoAgent);
+        const ctx = buildSharedContextPrompt(svc, { includeDiff: a.include_diff !== false, maxEvents: 10 });
+        return `${awareness}\n\n${ctx}${svc.unreadDigest(whoAgent)}`;
       }),
   );
 

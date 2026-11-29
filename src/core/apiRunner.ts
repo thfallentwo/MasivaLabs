@@ -5,6 +5,7 @@ import path from 'node:path';
 import { CATALOG_AGENTS, describeAgent, MCP_IDE_AGENTS, normalizeAgent, type AgentCapability } from './agents';
 import { readAgentPrefs } from './customization';
 import { resolveDeliveryMode } from './dispatcher';
+import { buildTeamAwarenessPrompt } from './teamAwareness';
 import type { DeliveryLabel, DeliveryMode, PermissionProfile } from './types';
 
 export const AGENT_PROVIDER_MAP: Record<string, string> = {
@@ -998,9 +999,11 @@ export async function runAgentUnified(
   const ag = normalizeAgent(agentRaw);
   const prefs = readAgentPrefs();
   const ap = prefs[ag];
-  const sys =
+  const baseSys =
     opts?.systemPrompt ||
     'You are an engineering agent inside Masiva Labs. Use the provided project context and be clear, accurate, and actionable.';
+  const awareness = buildTeamAwarenessPrompt(root, ag);
+  const sys = [awareness, baseSys].filter(Boolean).join('\n\n');
 
   if (hasAgentApiKey(root, ag)) {
     const reply = await runAgentApiCall(root, ag, prompt, sys, ap?.selectedModel, fetch, opts?.images);

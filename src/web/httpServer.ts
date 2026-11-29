@@ -49,7 +49,13 @@ import {
   readIdeHandoffTurns,
   remindIdeHandoffTurn,
 } from '../core/ideHandoff';
-import { deleteProjectMission, readProjectMissions, upsertProjectMission } from '../core/projectMissions';
+import {
+  deleteProjectMission,
+  isProtectedMasterAgent,
+  readProjectMissions,
+  transferProjectMaster,
+  upsertProjectMission,
+} from '../core/projectMissions';
 import {
   accumulateAgentStats,
   apiKeyStatusList,
@@ -876,8 +882,14 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     if (p === '/api/chats/pin') return json(res, 200, activeSvc.pinChat(Number(body.id), Boolean(body.pinned)));
     if (p === '/api/chats/branch') return json(res, 200, activeSvc.branchChat(body.fromEventId ? Number(body.fromEventId) : undefined));
     if (p === '/api/agents/prefs') {
+      const targetAgent = String(body.agent ?? '');
+      if (body.disabled === true && isProtectedMasterAgent(activeSvc.root, targetAgent)) {
+        return json(res, 400, {
+          error: 'Master ajan devre dışı bırakılamaz; önce başka bir ajana devredin.',
+        });
+      }
       return json(res, 200, {
-        prefs: updateAgentPref(String(body.agent ?? ''), {
+        prefs: updateAgentPref(targetAgent, {
           customName: body.customName !== undefined ? String(body.customName) : undefined,
           disabled: body.disabled !== undefined ? Boolean(body.disabled) : undefined,
           behavior: body.behavior !== undefined ? String(body.behavior) : undefined,
@@ -924,6 +936,14 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     if (p === '/api/projects/missions/delete') {
       const deleted = deleteProjectMission(activeSvc.root, String(body.id ?? ''));
       return json(res, 200, { deleted, missions: readProjectMissions(activeSvc.root) });
+    }
+    if (p === '/api/projects/missions/master') {
+      const mission = transferProjectMaster(
+        activeSvc.root,
+        String(body.missionId ?? ''),
+        String(body.masterAgent ?? ''),
+      );
+      return json(res, 200, { mission, missions: readProjectMissions(activeSvc.root) });
     }
     if (p === '/api/projects/handoffs') {
       const packet = recordHandoffPacket(activeSvc.root, {

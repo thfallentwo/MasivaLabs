@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { normalizeAgent } from './agents';
 import { MASIVALABS_DIR } from './paths';
 
 export interface ProjectMissionRole {
@@ -25,6 +26,7 @@ export interface ProjectMission {
   color: string;
   environmentType: 'remote' | 'computer';
   environmentRef: ProjectMissionEnvironmentRef | null;
+  masterAgent: string;
   agents: string[];
   roles: ProjectMissionRole[];
   chatIds: number[];
@@ -73,11 +75,16 @@ function sanitizeMission(raw: unknown): ProjectMission | null {
   }
 
   const agents = Array.isArray(m.agents)
-    ? [...new Set(m.agents.map((x) => String(x).trim()).filter(Boolean))].slice(0, 20)
+    ? [...new Set(m.agents.map((x) => normalizeAgent(String(x).trim())).filter(Boolean))].slice(0, 20)
     : [];
   const roles = Array.isArray(m.roles)
     ? m.roles.map(sanitizeRole).filter((r): r is ProjectMissionRole => r !== null).slice(0, 30)
     : [];
+  const masterRole = roles.find((r) => r.id === 'master' || r.name.toLowerCase() === 'master');
+  const rawMaster = m.masterAgent ? normalizeAgent(String(m.masterAgent).trim()) : '';
+  const masterAgent = rawMaster || (masterRole?.agent ? normalizeAgent(masterRole.agent) : '') || agents[0] || '';
+  if (masterRole && masterAgent) masterRole.agent = masterAgent;
+  if (masterAgent && !agents.includes(masterAgent)) agents.unshift(masterAgent);
   const chatIds = Array.isArray(m.chatIds)
     ? m.chatIds.map((x) => Number(x)).filter((n) => Number.isFinite(n))
     : [];
@@ -92,6 +99,7 @@ function sanitizeMission(raw: unknown): ProjectMission | null {
     color: String(m.color ?? '').slice(0, 32),
     environmentType: envType,
     environmentRef,
+    masterAgent,
     agents,
     roles,
     chatIds,
@@ -146,4 +154,38 @@ export function deleteProjectMission(root: string, id: string): boolean {
   if (next.length === list.length) return false;
   writeProjectMissions(root, next);
   return true;
+}
+
+/** Return true if `agentRaw` is the protected Master of any active project mission. */
+export function isProtectedMasterAgent(root: string, agentRaw: string): boolean {
+  const norm = normalizeAgent(String(agentRaw ?? '').trim());
+  if (!norm) return false;
+  return readProjectMissions(root).some((m) => normalizeAgent(m.masterAgent || '') === norm);
+}
+
+/** Transfer the locked Master role of `missionId` to another agent. */
+export function transferProjectMaster(root: string, missionId: string, nextMasterRaw: string): ProjectMission {
+  const cleanId = String(missionId || '').trim();
+  const nextMaster = normalizeAgent(String(nextMasterRaw || '').trim());
+  if (!cleanId || !nextMaster) throw new Error('missionId and masterAgent are required');
+
+  const list = readProjectMissions(root);
+  const idx = list.findIndex((m) => m.id === cleanId);
+  if (idx < 0) throw new Error(`Project mission not found: ${cleanId}`);
+
+  const cur = list[idx];
+  const agents = cur.agents.includes(nextMaster) ? cur.agents : [nextMaster, ...cur.agents];
+  const roles = cur.roles.map((r) =>
+    r.id === 'master' || r.name.toLowerCase() === 'master' ? { ...r, agent: nextMaster } : r,
+  );
+  const updated: ProjectMission = {
+    ...cur,
+    masterAgent: nextMaster,
+    agents,
+    roles,
+    updatedAt: Date.now(),
+  };
+  list[idx] = updated;
+  writeProjectMissions(root, list);
+  return updated;
 }

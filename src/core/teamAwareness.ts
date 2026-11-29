@@ -1,0 +1,59 @@
+import { normalizeAgent } from './agents';
+import { readHandoffPackets } from './handoffPacket';
+import { readIdeHandoffTurns } from './ideHandoff';
+import { readProjectMissions } from './projectMissions';
+
+/**
+ * Build a compact MasivaLabs team-awareness header injected across MCP, CLI, and API agents
+ * so every agent always knows it works in MasivaLabs with teammates and a locked Master.
+ */
+export function buildTeamAwarenessPrompt(root: string, currentAgentRaw: string, missionId?: string): string {
+  const currentAgent = normalizeAgent(String(currentAgentRaw ?? '').trim()) || 'agent';
+  const missions = readProjectMissions(root);
+  const mission = (missionId ? missions.find((m) => m.id === missionId) : undefined) ?? missions[0];
+
+  const baseLines = [
+    '[MASIVALABS EKİP BİLİNCİ]',
+    'Sen MasivaLabs çoklu-ajan çalışma alanındasın. Tek başına değilsin; diğer ekip elemanlarıyla `@ajan` / `ask_agent` / `handoff_task` / Teslim Kartı üzerinden iletişim kurabilirsin.',
+  ];
+
+  if (!mission) {
+    return baseLines.join('\n');
+  }
+
+  const roleSummary = mission.roles
+    .filter((r) => Boolean(r.agent))
+    .map((r) => `${r.name}:${r.agent}`)
+    .join(', ');
+
+  baseLines.push(`Aktif Proje: ${mission.name}${mission.masterAgent ? ` | Master: ${mission.masterAgent} (değiştirilemez/devre dışı bırakılamaz)` : ''}`);
+  if (roleSummary) {
+    baseLines.push(`Ekip & Roller: ${roleSummary}`);
+  }
+
+  if (mission.masterAgent && currentAgent === normalizeAgent(mission.masterAgent)) {
+    const packets = readHandoffPackets(root, mission.id);
+    const latestByAgent = new Map<string, string>();
+    for (const p of packets) {
+      latestByAgent.set(p.fromAgent, `${p.whatChanged}${p.files.length ? ` [${p.files.join(', ')}]` : ''}`);
+    }
+    const ideTurns = readIdeHandoffTurns(root, mission.id).filter(
+      (t) => t.status === 'waiting' || t.status === 'timed_out',
+    );
+
+    baseLines.push('[MASTER KOORDİNASYON GÖRÜNÜMÜ]');
+    baseLines.push('Bu projenin Master ajanı sensin: diğer ajanları `@ajan` ile yönlendir ve görev durumlarını takip et.');
+    if (latestByAgent.size) {
+      const updates = [...latestByAgent.entries()].map(([ag, sum]) => `${ag}: ${sum}`).join(' | ');
+      baseLines.push(`Ekip Son Teslimleri: ${updates.slice(0, 600)}`);
+    }
+    if (ideTurns.length) {
+      const waitingStr = ideTurns
+        .map((t) => `${t.targetAgent}${t.targetRole ? `(${t.targetRole})` : ''}=${t.status}`)
+        .join(', ');
+      baseLines.push(`Bekleyen IDE Devirleri: ${waitingStr}`);
+    }
+  }
+
+  return baseLines.join('\n');
+}
