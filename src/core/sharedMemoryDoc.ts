@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getConstitutionSnapshot } from './constitution';
 import { SYNERGY_DIR } from './paths';
 import { formatEvent } from './protocol';
 import type { Synergy } from './service';
@@ -225,6 +226,17 @@ export function syncSynergyMarkdown(
 
   const state = svc.state();
   const mem = readMemorySnapshot(root);
+  const constitution = getConstitutionSnapshot(root);
+
+  const visionBlock = constitution.exists
+    ? constitution.visionSummary
+    : '_VISION.md henüz oluşturulmadı._';
+  const approvedDecisionLines = constitution.decisions.length
+    ? constitution.decisions.map(
+        (d) =>
+          `- [${d.date}] **${maskSecrets(d.summary)}** — ${maskSecrets(d.rationale)} (\`${d.proposedBy}\` / onay: \`${d.approvedBy || 'human'}\`)`,
+      )
+    : ['_Henüz onaylı karar yok._'];
 
   const agentLines = state.agents.length
     ? state.agents.map((a) => {
@@ -280,6 +292,14 @@ export function syncSynergyMarkdown(
     '',
     '### Açık İşler & Devirler',
     ...openLines,
+    '',
+    '## Project Vision & Approved Decisions',
+    `> Not: ${constitution.disclaimer}`,
+    '',
+    visionBlock,
+    '',
+    ...(constitution.archivedSummary ? [`**Eski Karar Özeti:** ${maskSecrets(constitution.archivedSummary)}`, ''] : []),
+    ...approvedDecisionLines,
     '',
     '## Key Decisions',
     ...decisionLines,

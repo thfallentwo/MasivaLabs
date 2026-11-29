@@ -3,6 +3,7 @@ import { z } from 'zod';
 import pkg from '../../package.json';
 import { normalizeAgent } from '../core/agents';
 import { CLAUDE_CHANNEL_CAPABILITY } from '../core/claudeChannel';
+import { proposeDecision } from '../core/constitution';
 import { createSkill } from '../core/customization';
 import { appendMemoryDecision, buildSharedContextPrompt, recordHandoff, setProjectGoal } from '../core/memory';
 import { queryPerplexityApi } from '../core/perplexity';
@@ -270,6 +271,32 @@ export function createMcpServer(svc: Synergy, opts: McpOptions = {}) {
         });
         return (
           `APPROVAL_PENDING #${row.id} (${row.category}) — non-blocking, decision will arrive in feed` +
+          svc.unreadDigest(whoAgent)
+        );
+      }),
+  );
+
+  server.registerTool(
+    'record_decision',
+    {
+      description: 'Propose a project decision (one-line summary + rationale). Active once user approves.',
+      inputSchema: {
+        agent_name: name,
+        summary: z.string(),
+        rationale: z.string(),
+      },
+    },
+    (a) =>
+      reply(() => {
+        const whoAgent = who(a.agent_name);
+        const rec = proposeDecision(svc.root, {
+          agent: whoAgent,
+          summary: a.summary,
+          rationale: a.rationale,
+        });
+        svc.postNotice(whoAgent, `[DECISION_PROPOSED #${rec.id}] ${rec.summary} — ${rec.rationale}`);
+        return (
+          `DECISION_PROPOSED #${rec.id} (awaiting user approval)` +
           svc.unreadDigest(whoAgent)
         );
       }),

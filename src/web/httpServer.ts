@@ -17,6 +17,12 @@ import {
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { MCP_IDE_AGENTS, describeAgent, normalizeAgent } from '../core/agents';
 import { buildClaudeChannelSetup } from '../core/claudeChannel';
+import {
+  getConstitutionSnapshot,
+  recordApprovedDecision,
+  resolveDecision,
+  saveVision,
+} from '../core/constitution';
 import { clearServerInfo, writeServerInfo } from '../core/daemon';
 import { DispatcherGuard, resolveDeliveryMode } from '../core/dispatcher';
 import { createMcpServer } from '../mcp/server';
@@ -118,6 +124,7 @@ const LARGE_BODY_ROUTES = new Set([
   '/api/project/create',
   '/api/file/save',
   '/api/orchestrate',
+  '/api/constitution/vision',
 ]);
 
 interface Client {
@@ -568,6 +575,7 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
     if (p === '/api/agents/catalog') return json(res, 200, { agents: await getAgentCatalog(activeSvc.root) });
     if (p === '/api/dispatcher/status') return json(res, 200, dispatcher.status());
     if (p === '/api/approvals') return json(res, 200, { pending: activeSvc.pendingApprovals() });
+    if (p === '/api/constitution') return json(res, 200, getConstitutionSnapshot(activeSvc.root));
     if (p === '/api/synergy-md') {
       const info = syncSynergyMarkdown(activeSvc);
       return json(res, 200, {
@@ -1194,6 +1202,45 @@ export async function startUiServer(svc: Synergy, opts: UiOptions): Promise<UiSe
       );
       scheduleTick();
       return json(res, 200, { ok: true, id: noticeRes.id, checkpoint: cp });
+    }
+    if (p === '/api/constitution/vision') {
+      saveVision(activeSvc.root, String(body.content ?? ''));
+      syncSynergyMdIfNeeded(true);
+      scheduleTick();
+      return json(res, 200, getConstitutionSnapshot(activeSvc.root));
+    }
+    if (p === '/api/constitution/decisions') {
+      const rec = recordApprovedDecision(activeSvc.root, {
+        summary: String(body.summary ?? ''),
+        rationale: String(body.rationale ?? ''),
+        proposedBy: body.proposedBy ? String(body.proposedBy) : 'human',
+        approvedBy: body.approvedBy ? String(body.approvedBy) : 'human',
+      });
+      activeSvc.postNotice('human', `[DECISION_APPROVED #${rec.id}] ${rec.summary} — ${rec.rationale}`);
+      syncSynergyMdIfNeeded(true);
+      scheduleTick();
+      return json(res, 200, { decision: rec, constitution: getConstitutionSnapshot(activeSvc.root) });
+    }
+    if (p === '/api/constitution/decisions/resolve') {
+      const decision = body.decision === 'approve' ? 'approve' : body.decision === 'reject' ? 'reject' : null;
+      if (!decision) return json(res, 400, { error: 'decision must be approve or reject' });
+      try {
+        const rec = resolveDecision(
+          activeSvc.root,
+          String(body.id ?? ''),
+          decision,
+          body.approvedBy ? String(body.approvedBy) : 'human',
+        );
+        const tag = rec.status === 'approved' ? 'DECISION_APPROVED' : 'DECISION_REJECTED';
+        activeSvc.postNotice('human', `[${tag} #${rec.id}] ${rec.summary} — ${rec.rationale}`);
+        syncSynergyMdIfNeeded(true);
+        scheduleTick();
+        return json(res, 200, { decision: rec, constitution: getConstitutionSnapshot(activeSvc.root) });
+      } catch (e) {
+        const msg = (e as Error).message;
+        const code = /already/i.test(msg) ? 409 : /not found/i.test(msg) ? 404 : 400;
+        return json(res, code, { error: msg });
+      }
     }
     if (p === '/api/research/reply') {
       const { eventId } = activeSvc.completeResearch(Number(body.id), String(body.report ?? ''));
