@@ -81,6 +81,7 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
     envType: '',
     remoteTarget: defaultRemote,
     remoteCustom: '',
+    remoteMenuOpen: false,
     computerFiles: [],
     name: '',
     explanation: '',
@@ -184,22 +185,45 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
 
   function buildSlideHtml(step) {
     if (step === 0) {
-      const projOpts = (store.projects || [])
-        .map((p) => `<option value="${esc(p.dir)}" ${wiz.remoteTarget === p.dir ? 'selected' : ''}>${esc(p.name || p.dir)} (${esc(p.dir)})</option>`)
-        .join('');
+      const projects = store.projects || [];
+      const activeRemoteProj = projects.find((p) => p.dir === wiz.remoteTarget);
+      const remoteTriggerText =
+        wiz.remoteTarget === '__custom__'
+          ? 'Özel Remote / GitHub URL gir...'
+          : activeRemoteProj
+            ? `${activeRemoteProj.name || activeRemoteProj.dir} (${activeRemoteProj.dir})`
+            : wiz.remoteTarget || 'Ortam seç...';
+
+      const remotePickerHtml = projects.length
+        ? `<div>
+             <label class="pw-field-label">Kayıtlı Çalışma Ortamı (Environment)</label>
+             <div class="pw-role-picker ${wiz.remoteMenuOpen ? 'open' : ''}">
+               <button type="button" class="pw-role-trigger" id="pw-remote-trigger">
+                 <span class="pw-role-trigger-left"><span>${esc(remoteTriggerText)}</span></span>
+                 <span style="font-size:10px;opacity:0.7">▾</span>
+               </button>
+               ${
+                 wiz.remoteMenuOpen
+                   ? `<div class="pw-role-menu">
+                       ${projects
+                         .map(
+                           (p) => `<button type="button" class="pw-role-opt ${wiz.remoteTarget === p.dir ? 'active' : ''}" data-pick-remote="${esc(p.dir)}"><span>${esc(p.name || p.dir)} (${esc(p.dir)})</span></button>`,
+                         )
+                         .join('')}
+                       <button type="button" class="pw-role-opt ${wiz.remoteTarget === '__custom__' ? 'active' : ''}" data-pick-remote="__custom__"><span>Özel Remote / GitHub URL gir...</span></button>
+                     </div>`
+                   : ''
+               }
+             </div>
+           </div>`
+        : '';
+
       const remoteDetail =
         wiz.envType === 'remote'
           ? `
             <div class="pw-env-detail">
-              ${
-                projOpts
-                  ? `<div>
-                       <label class="pw-field-label">Kayıtlı Çalışma Ortamı (Environment)</label>
-                       <select class="pw-select" id="pw-remote-select">${projOpts}<option value="__custom__" ${wiz.remoteTarget === '__custom__' ? 'selected' : ''}>Özel Remote / GitHub URL gir...</option></select>
-                     </div>`
-                  : ''
-              }
-              <div ${projOpts && wiz.remoteTarget !== '__custom__' ? 'style="display:none"' : ''} id="pw-remote-custom-wrap">
+              ${remotePickerHtml}
+              <div ${projects.length && wiz.remoteTarget !== '__custom__' ? 'style="display:none"' : ''} id="pw-remote-custom-wrap">
                 <label class="pw-field-label">Environment Adı veya GitHub / Remote URL</label>
                 <input class="pw-input" id="pw-remote-custom" type="text" placeholder="Örn: https://github.com/org/repo veya prod-api-env" value="${esc(wiz.remoteCustom)}" />
               </div>
@@ -494,15 +518,25 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
           renderCurrentSlideInPlace();
         });
       });
-      const sel = slide.querySelector('#pw-remote-select');
-      if (sel) {
-        sel.addEventListener('change', () => {
-          wiz.remoteTarget = sel.value;
-          const wrap = slide.querySelector('#pw-remote-custom-wrap');
-          if (wrap) wrap.style.display = sel.value === '__custom__' ? '' : 'none';
-          refreshNextDisabled();
+      slide.querySelector('#pw-remote-trigger')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        wiz.remoteMenuOpen = !wiz.remoteMenuOpen;
+        renderCurrentSlideInPlace();
+      });
+      slide.querySelectorAll('[data-pick-remote]').forEach((opt) => {
+        opt.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          wiz.remoteTarget = opt.dataset.pickRemote || '';
+          wiz.remoteMenuOpen = false;
+          renderCurrentSlideInPlace();
         });
-      }
+      });
+      slide.addEventListener('click', (ev) => {
+        if (wiz.remoteMenuOpen && !ev.target.closest('.pw-role-picker')) {
+          wiz.remoteMenuOpen = false;
+          renderCurrentSlideInPlace();
+        }
+      });
       const remCustom = slide.querySelector('#pw-remote-custom');
       if (remCustom) {
         remCustom.addEventListener('input', () => {
@@ -782,6 +816,9 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
 
   function playPixelDissolve() {
     return new Promise((resolve) => {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+        return resolve();
+      }
       const rect = modal.getBoundingClientRect();
       const w = Math.max(240, Math.round(rect.width));
       const h = Math.max(240, Math.round(rect.height));
@@ -797,11 +834,15 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
       const cs = getComputedStyle(modal);
       const bgPanel = cs.backgroundColor || '#111521';
 
-      // Build stylized pixel particles representing the modal's surface, header, role rows & CTA
-      const block = 12;
+      // Lightweight mosaic grid (~350-450 particles max) so low-end devices stay smooth at 60fps
+      const block = Math.max(22, Math.ceil(Math.sqrt((w * h) / 400)));
       const cols = Math.ceil(w / block);
       const rows = Math.ceil(h / block);
       const particles = [];
+
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const maxDist = Math.hypot(cx, cy) || 1;
 
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -810,17 +851,15 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
           const isHeader = y < 56;
           const isFooter = y > h - 68;
           const isButton = isFooter && x > w - 190 && x < w - 24 && y > h - 54 && y < h - 18;
-          const isRowStripe = !isHeader && !isFooter && r % 3 === 1 && c > 2 && c < cols - 3;
+          const isRowStripe = !isHeader && !isFooter && r % 2 === 1 && c > 1 && c < cols - 2;
 
           let color = bgPanel;
           if (isButton) color = accent;
-          else if (isHeader && c >= 2 && c <= 8 && r === 2) color = accent;
-          else if (isRowStripe && Math.random() < 0.72) color = 'rgba(255,255,255,0.13)';
+          else if (isHeader && c >= 1 && c <= 4 && r === 1) color = accent;
+          else if (isRowStripe && Math.random() < 0.65) color = 'rgba(255,255,255,0.13)';
           else if (Math.random() < 0.09) color = accent;
-          else if (Math.random() < 0.18) color = 'rgba(255,255,255,0.06)';
+          else if (Math.random() < 0.16) color = 'rgba(255,255,255,0.06)';
 
-          const cx = w * 0.5;
-          const cy = h * 0.5;
           const dx = x - cx;
           const dy = y - cy;
           const dist = Math.hypot(dx, dy) || 1;
@@ -829,11 +868,9 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
             y,
             size: block,
             color,
-            vx: (dx / dist) * (1.2 + Math.random() * 3.4) + (Math.random() - 0.5) * 1.8,
-            vy: (dy / dist) * (1.0 + Math.random() * 2.8) - 1.2 - Math.random() * 2.0,
-            delay: (1 - dist / Math.hypot(cx, cy)) * 0.28 + Math.random() * 0.16,
-            rot: (Math.random() - 0.5) * 0.14,
-            angle: 0,
+            vx: (dx / dist) * (1.5 + Math.random() * 3.2) + (Math.random() - 0.5) * 1.6,
+            vy: (dy / dist) * (1.2 + Math.random() * 2.6) - 1.2 - Math.random() * 1.8,
+            delay: (1 - dist / maxDist) * 0.25 + Math.random() * 0.15,
             alpha: 1,
           });
         }
@@ -846,31 +883,26 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
       modal.appendChild(canvas);
 
       const start = performance.now();
-      const totalMs = 760;
+      const totalMs = 680;
 
       function frame(now) {
         const t = Math.min(1, (now - start) / totalMs);
         ctx.clearRect(0, 0, w, h);
 
-        // Phase 1 (t < 0.25): crisp mosaic pixelation pulse; Phase 2: shatter & vaporize
         for (const p of particles) {
           const local = Math.max(0, (t - p.delay) / Math.max(0.25, 1 - p.delay));
           if (local > 0) {
-            p.x += p.vx * (1 + local * 0.8);
-            p.y += p.vy + local * 1.6;
-            p.angle += p.rot;
+            p.x += p.vx * (1 + local * 0.7);
+            p.y += p.vy + local * 1.5;
             p.alpha = Math.max(0, 1 - Math.pow(local, 1.35));
           }
           if (p.alpha <= 0.01) continue;
-          const s = p.size * (1 - local * 0.55);
-          ctx.save();
+          const s = p.size * (1 - local * 0.5);
           ctx.globalAlpha = p.alpha;
-          ctx.translate(p.x + s * 0.5, p.y + s * 0.5);
-          ctx.rotate(p.angle);
           ctx.fillStyle = p.color;
-          ctx.fillRect(-s * 0.5, -s * 0.5, s - 1, s - 1);
-          ctx.restore();
+          ctx.fillRect(p.x, p.y, s - 1, s - 1);
         }
+        ctx.globalAlpha = 1;
 
         if (t < 1) requestAnimationFrame(frame);
         else resolve();
@@ -917,6 +949,10 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
         roles: wiz.roles,
         chatId: draftChatId,
       });
+
+      if (grp) {
+        await apiPost('/api/projects/missions', grp).catch(() => {});
+      }
 
       const runnableIds = new Set((store.catalog || []).filter((a) => a.capability === 'runnable').map((a) => a.agent));
       const runnableChosen = wiz.selectedAgents.filter((ag) => runnableIds.has(ag));

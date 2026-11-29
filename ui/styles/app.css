@@ -5228,3 +5228,15 @@ html[data-theme="light"] .ambient-dots {
   z-index: 30;
   pointer-events: none;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .pw-backdrop,
+  .pw-slide,
+  .pw-slide.pw-slide-leave-left,
+  .pw-slide.pw-slide-enter-right,
+  .pw-slide.pw-slide-leave-right,
+  .pw-slide.pw-slide-enter-left {
+    animation: none !important;
+    transition: none !important;
+  }
+}

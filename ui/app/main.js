@@ -1724,7 +1724,9 @@ function wireEvents() {
 
       const delGrp = t.closest('[data-del-group]');
       if (delGrp) {
-        deleteProjectGroup(delGrp.dataset.delGroup);
+        const gid = delGrp.dataset.delGroup;
+        deleteProjectGroup(gid);
+        apiPost('/api/projects/missions/delete', { id: gid }).catch(() => {});
         renderAll();
         showToast('Proje grubu kaldırıldı');
         return;

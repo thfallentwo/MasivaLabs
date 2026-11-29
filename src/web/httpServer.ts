@@ -40,6 +40,7 @@ import {
 } from '../core/memory';
 import { getOllamaRecommendation, pullOllamaModel } from '../core/ollamaBootstrap';
 import { runOrchestration, type OrchestrationMode } from '../core/orchestrator';
+import { deleteProjectMission, readProjectMissions, upsertProjectMission } from '../core/projectMissions';
 import {
   accumulateAgentStats,
   apiKeyStatusList,
@@ -124,6 +125,7 @@ const LARGE_BODY_ROUTES = new Set([
   '/api/project/sources/upload',
   '/api/skills/create',
   '/api/project/create',
+  '/api/projects/missions',
   '/api/file/save',
   '/api/orchestrate',
   '/api/constitution/vision',
@@ -536,6 +538,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
       });
     }
     if (p === '/api/project/sources') return json(res, 200, { sources: readProjectSources(activeSvc.root) });
+    if (p === '/api/projects/missions') return json(res, 200, { missions: readProjectMissions(activeSvc.root) });
     if (p === '/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -892,6 +895,14 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     }
     if (p === '/api/project/sources/delete') {
       return json(res, 200, { sources: removeProjectSource(activeSvc.root, String(body.name ?? '')) });
+    }
+    if (p === '/api/projects/missions') {
+      const mission = upsertProjectMission(activeSvc.root, body);
+      return json(res, 200, { mission, missions: readProjectMissions(activeSvc.root) });
+    }
+    if (p === '/api/projects/missions/delete') {
+      const deleted = deleteProjectMission(activeSvc.root, String(body.id ?? ''));
+      return json(res, 200, { deleted, missions: readProjectMissions(activeSvc.root) });
     }
     if (p === '/api/project/create') {
       const name = String(body.name ?? '').trim().slice(0, 60);
