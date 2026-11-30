@@ -100,7 +100,7 @@ describe('realQuota', () => {
       expect(res.status).toBe('ok');
       expect(res.windows).toHaveLength(2);
       expect(res.windows[0]).toMatchObject({
-        label: '5 Saat',
+        label: '',
         usedPct: 30,
         remainingPct: 70,
         resetsAt: '2026-11-30T04:00:00Z',

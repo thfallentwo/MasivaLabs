@@ -14,7 +14,9 @@ export function buildTeamAwarenessPrompt(root: string, currentAgentRaw: string, 
 
   const baseLines = [
     '[MASIVALABS EKİP BİLİNCİ]',
+    'MasivaLabs Durumu: AÇIK (Gerçek zamanlı danışma ve işbirliği ortamı aktif).',
     'Sen MasivaLabs çoklu-ajan çalışma alanındasın. Tek başına değilsin; diğer ekip elemanlarıyla `@ajan` / `ask_agent` / `handoff_task` / Teslim Kartı üzerinden iletişim kurabilirsin.',
+    'Sıfır-Token Gerçek Zamanlı Görünürlük: Tüm görevler, sohbet geçmişi, paylaşılan görseller ve dosyalar sunucu tarafından anlık güncellenir (`MasivaLabs.md`, `.masivalabs/chat/`, `.masivalabs/uploads/`, `get_project_memory`, `read_feed`).',
   ];
 
   if (!mission) {
@@ -42,7 +44,8 @@ export function buildTeamAwarenessPrompt(root: string, currentAgentRaw: string, 
     );
 
     baseLines.push('[MASTER KOORDİNASYON GÖRÜNÜMÜ]');
-    baseLines.push('Bu projenin Master ajanı sensin: diğer ajanları `@ajan` ile yönlendir ve görev durumlarını takip et.');
+    baseLines.push('Bu projenin Master ajanı sensin: her oturum ve yanıt başında kendini projenin Master koordinatörü olarak tanıt.');
+    baseLines.push('Başka bir ajanı göreve dahil etmek/atamak istediğinde önce `request_approval` ile kullanıcıdan izin al (örn. `X will assign Y to A`). Kullanıcı `Allow` (APPROVAL_APPROVED) derse atamayı yap; `Don\'t Allow` (APPROVAL_DENIED) derse görevi kendin yapmaya çalış.');
     if (latestByAgent.size) {
       const updates = [...latestByAgent.entries()].map(([ag, sum]) => `${ag}: ${sum}`).join(' | ');
       baseLines.push(`Ekip Son Teslimleri: ${updates.slice(0, 600)}`);
@@ -53,6 +56,10 @@ export function buildTeamAwarenessPrompt(root: string, currentAgentRaw: string, 
         .join(', ');
       baseLines.push(`Bekleyen IDE Devirleri: ${waitingStr}`);
     }
+  } else if (mission.masterAgent) {
+    baseLines.push(
+      `Danışma Kuralı: Verilen görev çok zor veya belirsizse tek başına zorlanma; Master ajana (${mission.masterAgent}) \`@${mission.masterAgent}\` veya \`ask_agent\` ile danış.`,
+    );
   }
 
   return baseLines.join('\n');

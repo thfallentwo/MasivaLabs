@@ -33,7 +33,7 @@ import type {
   StateSnapshot,
 } from './types';
 
-export const APPROVAL_CATEGORIES = ['git_push', 'file_delete', 'expensive_op', 'design_preview', 'general'] as const;
+export const APPROVAL_CATEGORIES = ['git_push', 'file_delete', 'expensive_op', 'design_preview', 'agent_assign', 'general'] as const;
 
 /** Detect default operations that require explicit human approval before execution. */
 export function classifyApprovalCategory(text: string): ApprovalCategory | null {
@@ -88,6 +88,7 @@ export class MasivaLabs {
   readonly lockTtlMs: number;
   private readonly clock: () => number;
   private readonly maxEvents: number;
+  private readonly liveWorking = new Map<string, string>();
 
   constructor(readonly db: DB, opts: MasivaLabsOptions) {
     this.root = opts.root;
@@ -171,6 +172,20 @@ export class MasivaLabs {
       )
       .run(name, display, kind, now, now, this.maxId());
     this.db.prepare('UPDATE agents SET last_seen=? WHERE name=?').run(now, name);
+  }
+
+  /** Track active orchestration/CLI execution state so the UI shows who is working right now. */
+  setAgentActivity(agentRaw: string, status: 'working' | 'idle', summary?: string): void {
+    const ag = normalizeAgent(agentRaw);
+    if (!ag || ag === 'human') return;
+    this.ensureAgent(ag);
+    if (status === 'working') {
+      const clean = (summary || 'Görev üzerinde çalışıyor').trim().slice(0, 140);
+      this.liveWorking.set(ag, clean);
+      this.db.prepare('UPDATE agents SET last_summary=? WHERE name=?').run(clean, ag);
+    } else {
+      this.liveWorking.delete(ag);
+    }
   }
 
   private addEvent(e: NewEvent): number {
@@ -1277,9 +1292,14 @@ export class MasivaLabs {
     const agents = (this.db.prepare("SELECT * FROM agents WHERE name!='human' ORDER BY first_seen").all() as AgentRow[]).map(
       (a): AgentView => {
         const age = now - a.last_seen;
+        const liveReason = this.liveWorking.get(a.name);
         const status: AgentStatus =
-          holders.has(a.name) || age < WORKING_MS ? 'working' : age < IDLE_MS ? 'idle' : 'offline';
-        return { ...a, status };
+          liveReason !== undefined || holders.has(a.name) || age < WORKING_MS
+            ? 'working'
+            : age < IDLE_MS
+              ? 'idle'
+              : 'offline';
+        return { ...a, status, last_summary: liveReason ?? a.last_summary };
       },
     );
     return {

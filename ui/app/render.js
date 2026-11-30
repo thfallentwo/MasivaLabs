@@ -261,13 +261,13 @@ export function renderSidebar() {
             const rem = Math.max(0, Math.min(100, Number(w.remainingPct) || 0));
             const iconKey = q.provider === 'claude' ? 'claude-code' : q.provider;
             return `
-              <div class="quota-real-row" title="${escapeHtml(q.windows.map((x) => `${x.label}: %${x.remainingPct} kalan`).join(' · '))}">
+              <div class="quota-real-row" title="${escapeHtml(q.windows.map((x) => `${x.label ? `${x.label}: ` : ''}%${x.remainingPct} kalan`).join(' · '))}">
                 <div class="sidebar-usage-top">
                   <span class="sidebar-usage-name">
                     <img src="${agentIconPath(iconKey)}" alt="" />
                     <span>${escapeHtml(q.display || q.provider)}</span>
                   </span>
-                  <span class="sidebar-usage-meta"><strong>%${rem}</strong> kalan · ${escapeHtml(w.label)}</span>
+                  <span class="sidebar-usage-meta"><strong>%${rem}</strong> kalan${w.label ? ` · ${escapeHtml(w.label)}` : ''}</span>
                 </div>
                 <div class="quota-bar-track"><div class="quota-bar-fill ${rem <= 20 ? 'low' : ''}" style="width:${rem}%"></div></div>
               </div>
@@ -416,7 +416,9 @@ export function renderMessages() {
   const events = store.events ?? [];
   const pending = store.state?.pendingCommands ?? [];
   const bound = getSessionRollups().connected;
-  const isEmptyChat = events.length === 0 && pending.length === 0 && bound.length === 0;
+  const activeRoomWorking = (store.state?.agents ?? []).filter((a) => a.status === 'working');
+  const isEmptyChat =
+    events.length === 0 && pending.length === 0 && bound.length === 0 && !store.busy && activeRoomWorking.length === 0;
   stage.dataset.empty = isEmptyChat ? 'true' : 'false';
   const rail = document.getElementById('msg-minimap-rail');
   if (isEmptyChat) {
@@ -515,19 +517,24 @@ export function renderMessages() {
         : `<div class="thinking-step-row">${lucideIcon(r.working ? 'working' : 'check')}<span class="thinking-step-label">${r.working ? 'Canlı adımlar bekleniyor…' : 'Oturum adımı kaydı tamamlandı.'}</span></div>`;
 
       const briefSummary = sanitizeBriefSummary(r.finalText || r.lastLabel, steps, r.added || 0, r.removed || 0);
+      if (!r.working && !briefSummary) continue;
       html.push(`
         <div class="live-process-wrap" data-msg-node="${escapeHtml(nid)}">
-          <details class="thinking-process"${r.working ? ' open' : ''}>
-            <summary class="thinking-summary">
-              <img class="thinking-logo" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
-              <span class="thinking-agent">${escapeHtml(agentDisplay(r.agent))}</span>
-              <span class="thinking-state${r.working ? ' is-working' : ''}">${r.working ? lucideIcon('working') : ''} ${escapeHtml(stateLabel)}</span>
-              <span class="thinking-count">· ${steps.length} steps ▸</span>
-              ${diffBadge(r.added, r.removed)}
-              <button type="button" class="thinking-detach" data-disconnect-session="${escapeHtml(r.sessionId)}" title="Sohbetten Ayır">×</button>
-            </summary>
-            <div class="thinking-steps">${stepsHtml}</div>
-          </details>
+          ${
+            r.working
+              ? `<details class="thinking-process" open>
+                  <summary class="thinking-summary">
+                    <img class="thinking-logo" src="${agentIconPath(r.agent)}" alt="${escapeHtml(r.agent)}" />
+                    <span class="thinking-agent">${escapeHtml(agentDisplay(r.agent))}</span>
+                    <span class="thinking-state is-working">${lucideIcon('working')} ${escapeHtml(stateLabel)}</span>
+                    <span class="thinking-count">· ${steps.length} steps ▸</span>
+                    ${diffBadge(r.added, r.removed)}
+                    <button type="button" class="thinking-detach" data-disconnect-session="${escapeHtml(r.sessionId)}" title="Sohbetten Ayır">×</button>
+                  </summary>
+                  <div class="thinking-steps">${stepsHtml}</div>
+                </details>`
+              : ''
+          }
           ${
             briefSummary && !r.working
               ? `<article class="msg-agent msg-live-session">
@@ -651,6 +658,48 @@ export function renderMessages() {
           <button type="button" class="btn" data-cmd-id="${cmd.id}" data-cmd-dec="deny">Reddet</button>
         </div>
       </div>
+    `);
+  }
+
+  const workingBubbles = new Map();
+  for (const r of bound) {
+    if (r.working) {
+      workingBubbles.set(r.agent, r.lastLabel || 'Görev üzerinde çalışıyor');
+    }
+  }
+  for (const a of activeRoomWorking) {
+    if (!workingBubbles.has(a.name)) {
+      workingBubbles.set(a.name, a.last_summary || 'Görev üzerinde çalışıyor');
+    }
+  }
+  if (store.busy && workingBubbles.size === 0) {
+    const busyTargets = store.selectedAgents?.length ? store.selectedAgents : ['agent'];
+    const defaultActivity =
+      store.topMode === 'task' && store.taskSubMode === 'orchestration'
+        ? 'Master koordinasyonu ve görev dağılımını yürütüyor'
+        : store.topMode === 'task'
+          ? 'Görevi analiz edip yanıt hazırlıyor'
+          : 'Düşünüyor ve yanıt hazırlıyor';
+    for (const ag of busyTargets) {
+      if (!workingBubbles.has(ag)) {
+        workingBubbles.set(ag, defaultActivity);
+      }
+    }
+  }
+  for (const [ag, doingText] of workingBubbles.entries()) {
+    html.push(`
+      <article class="msg-agent msg-working-live" aria-live="polite">
+        <img class="msg-avatar" src="${agentIconPath(ag)}" alt="${escapeHtml(ag)}" />
+        <div class="msg-body">
+          <div class="msg-head">
+            <span class="msg-author">${escapeHtml(agentDisplay(ag))}</span>
+            <span class="msg-working-status">
+              <span>${escapeHtml(String(doingText).slice(0, 120))}</span>
+              <span class="working-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
+            </span>
+          </div>
+        </div>
+      </article>
     `);
   }
 
@@ -824,6 +873,8 @@ export function renderComposerState() {
 
   const isIncog = isCurrentChatIncognito();
   if (isIncog && store.topMode === 'task') store.topMode = 'direct';
+  const activeGrp = !isIncog ? getActiveProjectGroup() : null;
+  const inProject = Boolean(activeGrp);
 
   const subSlot = document.getElementById('task-submode-slot');
   const writeBtn = document.getElementById('btn-write-toggle');
@@ -831,19 +882,24 @@ export function renderComposerState() {
 
   if (!isIncog && store.topMode === 'task') {
     if (subSlot) {
-      subSlot.hidden = false;
-      subSlot.innerHTML = renderCustomSelect({
-        id: 'task-submode-select',
-        name: 'taskSubMode',
-        value: store.taskSubMode || 'code_review',
-        options: TASK_SUBMODES,
-        placeholder: 'Görev Modu',
-        up: true,
-        compact: true,
-      });
+      if (inProject) {
+        subSlot.hidden = true;
+        subSlot.innerHTML = '';
+      } else {
+        subSlot.hidden = false;
+        subSlot.innerHTML = renderCustomSelect({
+          id: 'task-submode-select',
+          name: 'taskSubMode',
+          value: store.taskSubMode || 'orchestration',
+          options: TASK_SUBMODES,
+          placeholder: 'Görev Modu',
+          up: true,
+          compact: true,
+        });
+      }
     }
     if (writeBtn) {
-      writeBtn.hidden = store.taskSubMode !== 'code_review' && store.taskSubMode !== 'relay';
+      writeBtn.hidden = store.taskSubMode !== 'code_review' && store.taskSubMode !== 'relay' && store.taskSubMode !== 'orchestration';
       writeBtn.classList.toggle('active', Boolean(store.allowWrite));
       writeBtn.textContent = store.allowWrite ? 'Dosya Yazma: Açık' : 'Dosya Yazma: Kapalı';
     }
@@ -862,23 +918,28 @@ export function renderComposerState() {
 
   const trigContent = document.getElementById('model-trigger-content');
   if (trigContent) {
-    const selected = store.selectedAgents
-      .map((id) => store.catalog.find((c) => c.agent === id))
-      .filter(Boolean);
-    if (!selected.length) {
-      trigContent.innerHTML = `<span>Ajan Seç</span>`;
-    } else if (selected.length === 1) {
-      const a = selected[0];
-      const sub = a.selectedModel || a.defaultModel || '';
-      const supportedEfforts = (a.effortsByModel && sub && a.effortsByModel[sub]) || a.efforts || [];
-      const effRaw = supportedEfforts.length ? a.reasoningEffort || '' : '';
-      const eff = effRaw && supportedEfforts.includes(effRaw) ? EFFORT_LABELS[effRaw] || effRaw : '';
-      const meta = [sub, eff].filter(Boolean).join(' · ');
-      const detail = meta ? `${agentDisplay(a.agent)} (${meta})` : agentDisplay(a.agent);
-      trigContent.innerHTML = `<span class="trigger-avatars"><img src="${agentIconPath(a.agent)}" alt=""/></span><span>${escapeHtml(detail)}</span>`;
+    if (inProject) {
+      const curTask = TASK_SUBMODES.find((s) => s.value === (store.taskSubMode || 'orchestration')) || TASK_SUBMODES[0];
+      trigContent.innerHTML = `<span class="trigger-avatars">🎯</span><span>Görev: ${escapeHtml(curTask.label)}</span>`;
     } else {
-      const imgs = selected.map((a) => `<img src="${agentIconPath(a.agent)}" alt=""/>`).join('');
-      trigContent.innerHTML = `<span class="trigger-avatars">${imgs}</span><span>${selected.length} Ajan Seçili</span>`;
+      const selected = store.selectedAgents
+        .map((id) => store.catalog.find((c) => c.agent === id))
+        .filter(Boolean);
+      if (!selected.length) {
+        trigContent.innerHTML = `<span>Ajan Seç</span>`;
+      } else if (selected.length === 1) {
+        const a = selected[0];
+        const sub = a.selectedModel || a.defaultModel || '';
+        const supportedEfforts = (a.effortsByModel && sub && a.effortsByModel[sub]) || a.efforts || [];
+        const effRaw = supportedEfforts.length ? a.reasoningEffort || '' : '';
+        const eff = effRaw && supportedEfforts.includes(effRaw) ? EFFORT_LABELS[effRaw] || effRaw : '';
+        const meta = [sub, eff].filter(Boolean).join(' · ');
+        const detail = meta ? `${agentDisplay(a.agent)} (${meta})` : agentDisplay(a.agent);
+        trigContent.innerHTML = `<span class="trigger-avatars"><img src="${agentIconPath(a.agent)}" alt=""/></span><span>${escapeHtml(detail)}</span>`;
+      } else {
+        const imgs = selected.map((a) => `<img src="${agentIconPath(a.agent)}" alt=""/>`).join('');
+        trigContent.innerHTML = `<span class="trigger-avatars">${imgs}</span><span>${selected.length} Ajan Seçili</span>`;
+      }
     }
   }
 
@@ -900,7 +961,9 @@ export function renderComposerState() {
     if (store.busy) {
       statusText.textContent = 'Ajanlar çalışıyor...';
     } else if (store.topMode === 'task') {
-      if (store.taskSubMode === 'debate') {
+      if (store.taskSubMode === 'orchestration') {
+        statusText.textContent = 'Master ajan diğer ajanları yönetir ve görev dağıtır';
+      } else if (store.taskSubMode === 'debate') {
         statusText.textContent = 'En az 2 çalıştırılabilir ajan önerilir (2 tur + sentez)';
       } else if (store.taskSubMode === 'code_review') {
         statusText.textContent = '1. ajan kodlar, 2. ajan diff üzerinden denetler';
@@ -997,6 +1060,31 @@ export function renderPopovers() {
 
   if (!store.modelPopoverOpen) return;
 
+  const activeProjGrp = !isCurrentChatIncognito() ? getActiveProjectGroup() : null;
+  if (activeProjGrp) {
+    const curTaskVal = store.taskSubMode || 'orchestration';
+    const taskRows = TASK_SUBMODES.map((t) => {
+      const isAct = curTaskVal === t.value && store.topMode === 'task';
+      return `
+        <button type="button" class="project-task-item${isAct ? ' active' : ''}" data-pick-project-task="${escapeHtml(t.value)}">
+          <div class="project-task-head">
+            <span class="project-task-title">${escapeHtml(t.label)}</span>
+            <span class="agent-badge">${isAct ? 'Aktif' : 'Seç'}</span>
+          </div>
+          ${t.desc ? `<div class="project-task-desc">${escapeHtml(t.desc)}</div>` : ''}
+        </button>
+      `;
+    }).join('');
+    pop.innerHTML = `
+      <div class="popover-head">
+        <span>Görev Seçimi · ${escapeHtml(activeProjGrp.name)}</span>
+        <span>Master: ${escapeHtml(agentDisplay(activeProjGrp.masterAgent || 'master'))}</span>
+      </div>
+      <div class="project-task-list">${taskRows}</div>
+    `;
+    return;
+  }
+
   const runnable = runnableAgents();
   if (!runnable.length) {
     pop.innerHTML = `
@@ -1071,18 +1159,19 @@ export function renderPopovers() {
         </div>
       `;
 
+      const isAvail = a.available !== false && a.connected !== false && a.capability !== 'unconfigured';
       return `
-        <div class="agent-row ${selected ? 'selected' : ''}">
+        <div class="agent-row ${selected && isAvail ? 'selected' : ''}${isAvail ? '' : ' is-unavailable'}" ${isAvail ? '' : 'style="opacity:0.48"'}>
           <div class="agent-row-main">
-            <button type="button" class="agent-row-left" data-toggle-agent="${escapeHtml(a.agent)}">
+            <button type="button" class="agent-row-left" data-toggle-agent="${escapeHtml(a.agent)}" ${isAvail ? '' : 'disabled style="cursor:not-allowed"'}>
               <img class="agent-icon" src="${agentIconPath(a.agent)}" alt="" />
               <div style="min-width:0">
                 <div class="agent-title">${escapeHtml(agentDisplay(a.agent))}</div>
                 <div class="agent-sub">${escapeHtml(subText)}</div>
               </div>
             </button>
-            <span class="agent-badge">${escapeHtml(a.transport)}</span>
-            <button type="button" class="agent-expand-btn" data-expand-agent="${escapeHtml(a.agent)}" title="Model ve Effort Seç">${expanded ? '▴' : '▾'}</button>
+            <span class="agent-badge">${escapeHtml(isAvail ? a.transport : 'Çevrimdışı')}</span>
+            <button type="button" class="agent-expand-btn" data-expand-agent="${escapeHtml(a.agent)}" title="Model ve Effort Seç" ${isAvail ? '' : 'disabled'}>${expanded ? '▴' : '▾'}</button>
           </div>
           ${subDrawer}
         </div>
@@ -1116,4 +1205,43 @@ export function renderAll() {
   renderRightPanel(rightCanvasHandlers);
   renderViewOverlay(canvasSendHandler);
   renderSearchOverlay();
+}
+
+export function renderAssignApprovalBar(onResolve) {
+  const bar = document.getElementById('assign-approval-bar');
+  if (!bar) return;
+  const list = Array.isArray(store.pendingApprovals) ? store.pendingApprovals : [];
+  const item = list.find((a) => a.category === 'agent_assign') || list[0];
+  if (!item) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  bar.hidden = false;
+  const text = item.description.includes('do you accept')
+    ? item.description
+    : `${item.description}, do you accept?`;
+  bar.innerHTML = '';
+
+  const msgEl = document.createElement('div');
+  msgEl.className = 'assign-approval-text';
+  msgEl.textContent = text;
+
+  const actions = document.createElement('div');
+  actions.className = 'assign-approval-actions';
+
+  const allowBtn = document.createElement('button');
+  allowBtn.type = 'button';
+  allowBtn.className = 'assign-btn-allow';
+  allowBtn.textContent = 'Allow';
+  allowBtn.addEventListener('click', () => onResolve?.(item.id, 'approve'));
+
+  const denyBtn = document.createElement('button');
+  denyBtn.type = 'button';
+  denyBtn.className = 'assign-btn-deny';
+  denyBtn.textContent = "Don't Allow";
+  denyBtn.addEventListener('click', () => onResolve?.(item.id, 'deny'));
+
+  actions.append(allowBtn, denyBtn);
+  bar.append(msgEl, actions);
 }

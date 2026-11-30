@@ -14,22 +14,24 @@ afterEach(async () => {
 });
 
 describe('Görev 05 dispatcher & safety bounds', () => {
-  it('generates safe default read_only CLI flags without dangerous bypass flags', () => {
+  it('generates safe default workspace_write CLI flags and supports explicit read_only/full_auto', () => {
     const codexDefault = buildCliArgs('codex', 'hello', 'out.txt')!;
     expect(codexDefault).toContain('--sandbox');
-    expect(codexDefault).toContain('read-only');
+    expect(codexDefault).toContain('workspace-write');
     expect(codexDefault).not.toContain('--full-auto');
     expect(codexDefault).not.toContain('--dangerously-bypass-approvals-and-sandbox');
 
-    const codexWrite = buildCliArgs('codex', 'hello', 'out.txt', { permissionProfile: 'workspace_write' })!;
-    expect(codexWrite).toContain('--sandbox');
-    expect(codexWrite).toContain('workspace-write');
-    expect(codexWrite).toContain('--full-auto');
+    const codexReadOnly = buildCliArgs('codex', 'hello', 'out.txt', { permissionProfile: 'read_only' })!;
+    expect(codexReadOnly).toContain('--sandbox');
+    expect(codexReadOnly).toContain('read-only');
+
+    const codexFullAuto = buildCliArgs('codex', 'hello', 'out.txt', { permissionProfile: 'full_auto' })!;
+    expect(codexFullAuto).toContain('--dangerously-bypass-approvals-and-sandbox');
 
     const geminiDefault = buildCliArgs('gemini', 'hello')!;
     expect(geminiDefault).toContain('--skip-trust');
     expect(geminiDefault).toContain('--approval-mode');
-    expect(geminiDefault).toContain('plan');
+    expect(geminiDefault).toContain('auto_edit');
     expect(geminiDefault).not.toContain('yolo');
 
     const geminiAuto = buildCliArgs('gemini', 'hello', undefined, { permissionProfile: 'full_auto' })!;
@@ -37,11 +39,11 @@ describe('Görev 05 dispatcher & safety bounds', () => {
 
     const claudeDefault = buildCliArgs('claude', 'hello')!;
     expect(claudeDefault).toContain('--permission-mode');
-    expect(claudeDefault).toContain('plan');
+    expect(claudeDefault).toContain('acceptEdits');
     expect(claudeDefault).not.toContain('--dangerously-skip-permissions');
 
-    const claudeWrite = buildCliArgs('claude', 'hello', undefined, { permissionProfile: 'workspace_write' })!;
-    expect(claudeWrite).toContain('acceptEdits');
+    const claudeReadOnly = buildCliArgs('claude', 'hello', undefined, { permissionProfile: 'read_only' })!;
+    expect(claudeReadOnly).toContain('plan');
   });
 
   it('detects interactive/trust/login prompts cleanly', () => {

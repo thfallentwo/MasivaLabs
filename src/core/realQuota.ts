@@ -275,7 +275,7 @@ export async function fetchCodexQuota(opts?: {
   const windows: QuotaWindow[] = [];
   const primary = rateLimits?.primary;
   if (primary) {
-    const win = makeWindowFromUsed('5 Saat', primary.usedPercent ?? primary.used_percent, {
+    const win = makeWindowFromUsed('', primary.usedPercent ?? primary.used_percent, {
       resetsAt: primary.resetsAt ?? primary.resets_at,
       windowSeconds: primary.windowSeconds ?? (typeof primary.windowDurationMins === 'number' ? primary.windowDurationMins * 60 : 18000),
     });

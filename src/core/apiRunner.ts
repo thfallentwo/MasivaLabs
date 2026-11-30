@@ -76,12 +76,11 @@ export interface CliRunOptions {
   images?: string[];
 }
 
-/** Resolve effective permission profile safely (defaults to read_only). */
+/** Resolve effective permission profile safely (defaults to workspace_write). */
 export function resolvePermissionProfile(opts?: CliRunOptions): PermissionProfile {
   const p = opts?.permissionProfile;
   if (p === 'read_only' || p === 'workspace_write' || p === 'full_auto') return p;
-  if (opts?.mode === 'workspace_write') return 'workspace_write';
-  return 'read_only';
+  return 'workspace_write';
 }
 
 /** Return the default CLI timeout in ms, respecting MASIVA_CLI_TIMEOUT_MS if valid (>= 5000ms). */
@@ -256,9 +255,9 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
       const prof = resolvePermissionProfile(opts);
       const permFlags =
         prof === 'full_auto'
-          ? ['--full-auto']
+          ? ['--dangerously-bypass-approvals-and-sandbox']
           : prof === 'workspace_write'
-            ? ['--sandbox', 'workspace-write', '--full-auto']
+            ? ['--sandbox', 'workspace-write']
             : ['--sandbox', 'read-only'];
       const imgs = (opts?.images ?? []).filter((p) => typeof p === 'string' && p.trim().length > 0);
       const imgFlags = imgs.flatMap((p) => ['-i', p]);
@@ -825,6 +824,8 @@ export interface AgentCatalogEntry {
   agent: string;
   display: string;
   capability: AgentCapability;
+  available?: boolean;
+  connected?: boolean;
   transport: 'api' | 'cli' | 'ollama' | 'mcp_ide' | 'none';
   deliveryMode?: DeliveryMode;
   deliveryLabel?: DeliveryLabel;
@@ -859,14 +860,17 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
     const provider = AGENT_PROVIDER_MAP[ag];
     const cli = cliMap[ag];
     const pref = prefs[ag];
-    const permissionProfile: PermissionProfile = pref?.permissionProfile ?? 'read_only';
+    const permissionProfile: PermissionProfile = pref?.permissionProfile ?? 'workspace_write';
 
     if (MCP_IDE_AGENTS.has(ag)) {
       const dm = resolveDeliveryMode(ag, {});
+      const isAvail = Boolean(cli?.installed);
       out.push({
         agent: ag,
         display: desc.display,
         capability: 'mcp_ide',
+        available: isAvail,
+        connected: isAvail,
         transport: 'mcp_ide',
         deliveryMode: dm.mode,
         deliveryLabel: dm.label,
@@ -888,6 +892,8 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
         agent: ag,
         display: desc.display,
         capability: 'runnable',
+        available: true,
+        connected: true,
         transport: 'api',
         deliveryMode: dm.mode,
         deliveryLabel: dm.label,
@@ -909,6 +915,8 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
           agent: ag,
           display: desc.display,
           capability: 'runnable',
+          available: true,
+          connected: true,
           transport: 'ollama',
           deliveryMode: dm.mode,
           deliveryLabel: dm.label,
@@ -945,6 +953,8 @@ export async function getAgentCatalog(root: string): Promise<AgentCatalogEntry[]
         agent: ag,
         display: desc.display,
         capability: 'runnable',
+        available: true,
+        connected: true,
         transport: 'cli',
         deliveryMode: dm.mode,
         deliveryLabel: dm.label,
@@ -1019,7 +1029,7 @@ export async function runAgentUnified(
 
   if (hasReadyAgentCli(ag)) {
     const effectiveProfile =
-      opts?.permissionProfile ?? ap?.permissionProfile ?? (opts?.mode === 'workspace_write' ? 'workspace_write' : 'read_only');
+      opts?.permissionProfile ?? ap?.permissionProfile ?? 'workspace_write';
     const r = await runAgentCliWithError(root, ag, prompt, sys, opts?.timeoutMs ?? defaultCliTimeoutMs(), {
       model: ap?.selectedModel,
       effort: ap?.reasoningEffort,

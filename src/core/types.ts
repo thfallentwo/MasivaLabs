@@ -2,7 +2,7 @@ export type EventType = 'status' | 'lock' | 'unlock' | 'ask' | 'command' | 'huma
 
 export type CommandStatus = 'pending' | 'approved' | 'denied';
 
-export type ApprovalCategory = 'git_push' | 'file_delete' | 'expensive_op' | 'design_preview' | 'general';
+export type ApprovalCategory = 'git_push' | 'file_delete' | 'expensive_op' | 'design_preview' | 'agent_assign' | 'general';
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
 export interface ApprovalRow {

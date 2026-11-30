@@ -1,4 +1,4 @@
-# Masiva Labs (`masivalabs`)
+# Masiva Labs Open Source (`masivalabs`)
 
 **Ajanlarınız aynı projede birbirinden habersiz çalışıp vizyondan sapmasın.**
 

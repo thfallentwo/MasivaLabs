@@ -356,11 +356,16 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
         <div class="pw-agent-grid">
           ${catalog
             .map((a) => {
-              const selected = wiz.selectedAgents.includes(a.agent);
-              const connected = a.capability === 'runnable' || a.capability === 'mcp_ide';
+              const stateAg = (store.state?.agents || []).find((s) => s.name === a.agent);
+              const connected =
+                a.capability === 'runnable' ||
+                Boolean(a.available) ||
+                Boolean(stateAg?.available) ||
+                (a.capability === 'mcp_ide' && Boolean(a.cliInstalled));
+              const selected = connected && wiz.selectedAgents.includes(a.agent);
               const rate = getAgentLikeRate(a.agent);
               return `
-                <button type="button" class="pw-agent-card ${selected ? 'selected' : ''}" data-toggle-agent="${esc(a.agent)}">
+                <button type="button" class="pw-agent-card ${selected ? 'selected' : ''}${connected ? '' : ' is-unavailable'}" data-toggle-agent="${esc(a.agent)}" ${connected ? '' : 'disabled style="opacity:0.48;cursor:not-allowed" title="Bu ajan kurulu değil veya bağlı değil"'}>
                   <div class="pw-agent-meta">
                     <span class="pw-agent-name">${esc(agentDisplay(a.agent))}</span>
                     <div class="pw-agent-badges">
@@ -717,6 +722,7 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
     if (wiz.step === 2) {
       slide.querySelectorAll('[data-toggle-agent]').forEach((card) => {
         card.addEventListener('click', () => {
+          if (card.disabled || card.classList.contains('is-unavailable')) return;
           const ag = card.dataset.toggleAgent;
           if (wiz.selectedAgents.includes(ag)) {
             wiz.selectedAgents = wiz.selectedAgents.filter((x) => x !== ag);
@@ -966,6 +972,7 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
       const runnableIds = new Set((store.catalog || []).filter((a) => a.capability === 'runnable').map((a) => a.agent));
       const runnableChosen = wiz.selectedAgents.filter((ag) => runnableIds.has(ag));
       store.topMode = 'task';
+      store.taskSubMode = 'orchestration';
       store.selectedAgents = runnableChosen.length ? runnableChosen : wiz.selectedAgents.slice();
       if (draftChatId != null) {
         lockChatMode(draftChatId, 'task');

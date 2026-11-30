@@ -319,7 +319,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     const all = readProjects(projFilePath, activeSvc.root, stripTempProjects);
     const hit = all.find((p) => samePath(p.dir, activeSvc.root));
     const rawName = hit?.name || path.basename(activeSvc.root);
-    const displayName = rawName.toLowerCase() === 'masivalabs' ? 'Masiva Labs' : rawName;
+    const displayName = rawName.toLowerCase() === 'masivalabs' ? 'Masiva Labs Open Source' : rawName;
     return hit ? { ...hit, name: displayName } : { name: displayName, dir: activeSvc.root, emoji: '🚀', color: '#ff8a3d' };
   };
 
@@ -371,13 +371,17 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
       }
     }
     const agents = [...byName.values()].map((a) => {
+      const hasKey = hasAgentApiKey(activeSvc.root, a.name);
+      const readyCli = hasReadyAgentCli(a.name);
+      const hasMcp = liveMcpSet.has(a.name);
+      const available = hasKey || readyCli || hasMcp;
       const dm = resolveDeliveryMode(a.name, {
-        hasApiKey: hasAgentApiKey(activeSvc.root, a.name),
+        hasApiKey: hasKey,
         isOllamaRunning: false,
-        hasReadyCli: hasReadyAgentCli(a.name),
-        hasLiveMcp: liveMcpSet.has(a.name),
+        hasReadyCli: readyCli,
+        hasLiveMcp: hasMcp,
       });
-      return { ...a, deliveryMode: dm.mode, deliveryLabel: dm.label };
+      return { ...a, available, connected: available, deliveryMode: dm.mode, deliveryLabel: dm.label };
     });
     return { ...state, agents, pausedAll: dispatcher.isPausedAll() };
   };
@@ -635,7 +639,18 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     if (p === '/api/skills') return json(res, 200, { skills: discoverSkills(activeSvc.root) });
     if (p === '/api/agents/prefs') return json(res, 200, { prefs: readAgentPrefs(), profileStats: readProfileStats() });
     if (p === '/api/agents/cli-status') return json(res, 200, { cli: await getCliStatusList() });
-    if (p === '/api/agents/catalog') return json(res, 200, { agents: await getAgentCatalog(activeSvc.root) });
+    if (p === '/api/agents/catalog') {
+      const liveMcp = new Set(
+        listMcpConnections()
+          .filter((mc) => mc.status === 'connected' || mc.status === 'idle')
+          .map((mc) => mc.agent),
+      );
+      const catalog = (await getAgentCatalog(activeSvc.root)).map((entry) => {
+        const isConn = Boolean(entry.available) || liveMcp.has(entry.agent);
+        return { ...entry, available: isConn, connected: isConn };
+      });
+      return json(res, 200, { agents: catalog });
+    }
     if (p === '/api/dispatcher/status') return json(res, 200, dispatcher.status());
     if (p === '/api/approvals') return json(res, 200, { pending: activeSvc.pendingApprovals() });
     if (p === '/api/constitution') return json(res, 200, getConstitutionSnapshot(activeSvc.root));
@@ -800,7 +815,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
           runAgentUnified(activeSvc.root, target, fullPrompt, {
             systemPrompt: sys,
             mode: 'advisory',
-            permissionProfile: ap?.permissionProfile ?? 'read_only',
+            permissionProfile: ap?.permissionProfile ?? 'workspace_write',
             images: replyOpts?.images,
           }),
         )
@@ -1460,7 +1475,9 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     if (p === '/api/orchestrate') {
       const rawMode = String(body.mode ?? 'direct');
       const mode: OrchestrationMode =
-        rawMode === 'debate' || rawMode === 'code_review' || rawMode === 'relay' ? rawMode : 'direct';
+        rawMode === 'debate' || rawMode === 'code_review' || rawMode === 'relay' || rawMode === 'orchestration'
+          ? rawMode
+          : 'direct';
       const prompt = String(body.prompt ?? '').trim();
       const agents = Array.isArray(body.agents) ? body.agents.map(String).filter(Boolean) : [];
       if (!prompt) return json(res, 400, { error: 'orchestration prompt is empty' });
@@ -1512,6 +1529,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
           images,
           missionId,
           roleByAgent,
+          onProgress: scheduleTick,
         });
         scheduleTick();
         return json(res, 200, result);
@@ -1527,6 +1545,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         images,
         missionId,
         roleByAgent,
+        onProgress: scheduleTick,
       })
         .then(() => scheduleTick())
         .catch((err) => console.error('[masiva] orchestrate error:', err));

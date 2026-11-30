@@ -252,14 +252,22 @@ export function getSessionRollups() {
         ts: s.ts || 0,
       });
     }
-    if (t.status === 'working') r.working = true;
     if (t.finalText) r.finalText = cleanSessionTitle(t.finalText) || t.finalText;
-    r.updatedAt = Math.max(r.updatedAt, t.finishedAt || t.startedAt || 0);
+    const turnTs = t.finishedAt || t.startedAt || 0;
+    if (turnTs >= (r.lastTurnTs || 0)) {
+      r.lastTurnTs = turnTs;
+      r.working = t.status === 'working' && !t.finishedAt;
+    }
+    r.updatedAt = Math.max(r.updatedAt, turnTs);
   }
 
+  const nowTs = Date.now();
   for (const r of byId.values()) {
+    if (r.working && nowTs - (r.updatedAt || r.startedAt || 0) > 120_000) {
+      r.working = false;
+    }
     if (r.startedAt) {
-      const endTs = r.working ? Date.now() : r.finishedAt || r.updatedAt || r.startedAt;
+      const endTs = r.working ? nowTs : r.finishedAt || r.updatedAt || r.startedAt;
       r.durationMs = Math.max(0, endTs - r.startedAt);
     }
   }
@@ -272,7 +280,7 @@ export function getSessionRollups() {
         title: cleanSessionTitle(meta.title || ''),
         added: 0,
         removed: 0,
-        working: Boolean(meta.active),
+        working: false,
         lastLabel: '',
         lastFile: '',
         finalText: '',

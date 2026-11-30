@@ -8,6 +8,7 @@ import {
   getMatchingSlashCommands,
   isActiveChatLocked,
   renderAll,
+  renderAssignApprovalBar,
   renderComposerState,
   renderMessages,
   renderModelAdvisor,
@@ -369,6 +370,7 @@ async function submitPrompt() {
     store.busy = true;
     renderTopbar();
     renderComposerState();
+    renderMessages();
     try {
       const res = await apiPost('/api/message', {
         text: textToSend,
@@ -408,6 +410,7 @@ async function submitPrompt() {
   renderTopbar();
   renderComposerState();
   renderPopovers();
+  renderMessages();
 
   try {
     await apiPost('/api/message', {
@@ -1539,6 +1542,18 @@ function wireEvents() {
         return;
       }
 
+      const pickTask = t.closest('[data-pick-project-task]');
+      if (pickTask) {
+        const val = pickTask.dataset.pickProjectTask || 'orchestration';
+        store.topMode = 'task';
+        store.taskSubMode = val;
+        store.modelPopoverOpen = false;
+        renderTopbar();
+        renderComposerState();
+        renderPopovers();
+        return;
+      }
+
       const pickModel = t.closest('[data-pick-model]');
       if (pickModel) {
         await apiPost('/api/agents/prefs', {
@@ -1742,12 +1757,24 @@ function wireEvents() {
       if (selGrp) {
         const gid = selGrp.dataset.selectGroup || null;
         store.activeProjectGroupId = gid || null;
-        persistUiPrefs();
         if (gid) {
+          store.topMode = 'task';
+          store.taskSubMode = 'orchestration';
+          const grp = (store.projectGroups || []).find((g) => g.id === gid);
+          if (grp?.agents?.length) {
+            const runnableSet = new Set(runnableAgents().map((a) => a.agent));
+            const chosen = grp.agents.filter((ag) => runnableSet.has(ag));
+            const nextAgents = chosen.length ? chosen : grp.agents.slice();
+            if (grp.masterAgent && nextAgents.includes(grp.masterAgent)) {
+              nextAgents.sort((a, b) => (a === grp.masterAgent ? -1 : b === grp.masterAgent ? 1 : 0));
+            }
+            store.selectedAgents = nextAgents;
+          }
           store.rightTab = 'sources';
           store.rightPanelOpen = true;
           if (store.missionStripEnabled) await refreshMissionStripData(gid);
         }
+        persistUiPrefs();
         renderAll();
         return;
       }
@@ -2260,6 +2287,7 @@ function init() {
       }
       ensureActiveChatLockFromEvents();
       renderAll();
+      void refreshApprovals();
     },
     onState: (d) => {
       store.state = d.state;
@@ -2297,6 +2325,28 @@ function init() {
       /* ignore periodic usage refresh failures */
     }
   }, 15_000);
+
+  async function resolveAssignmentApproval(id, decision) {
+    try {
+      await apiPost('/api/approvals/resolve', { id, decision });
+      await refreshApprovals();
+    } catch {
+      /* ignore resolve errors */
+    }
+  }
+
+  async function refreshApprovals() {
+    try {
+      const data = await apiGet('/api/approvals');
+      store.pendingApprovals = Array.isArray(data?.pending) ? data.pending : [];
+      renderAssignApprovalBar(resolveAssignmentApproval);
+    } catch {
+      /* ignore approval polling errors */
+    }
+  }
+
+  void refreshApprovals();
+  setInterval(refreshApprovals, 2_500);
 }
 
 init();

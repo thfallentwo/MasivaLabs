@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { MCP_IDE_AGENTS, normalizeAgent } from './agents';
+import { describeAgent, MCP_IDE_AGENTS, normalizeAgent } from './agents';
 import { runAgentUnified, type UnifiedRunResult } from './apiRunner';
 import {
   HANDOFF_OUTPUT_CONTRACT,
@@ -13,7 +13,7 @@ import { buildCopyableIdeBrief, createIdeHandoffTurn, type IdeHandoffTurn } from
 import { appendMemoryDecision, buildSharedContextPrompt, getGitDiffSummary, recordHandoff } from './memory';
 import type { MasivaLabs } from './service';
 
-export type OrchestrationMode = 'direct' | 'debate' | 'code_review' | 'relay';
+export type OrchestrationMode = 'direct' | 'debate' | 'code_review' | 'relay' | 'orchestration';
 
 export interface OrchestrationTurn {
   round: number;
@@ -46,12 +46,57 @@ export type UnifiedRunnerFn = (
 const CONCISE_ROOM_RULE =
   'Keep your room update crisp and scannable (2-3 short lines summarizing what you did, changed, or decided so other agents can read it immediately; include code only when strictly required).';
 
-function postRoomReply(svc: MasivaLabs, from: string, to: string, text: string): void {
+function postRoomReply(svc: MasivaLabs, from: string, to: string, text: string, onProgress?: () => void): void {
   try {
     svc.askAgent({ from, to, question: text, preserveFull: true });
+    onProgress?.();
   } catch {
     /* ignore store errors */
   }
+}
+
+function stripTagFences(raw: string): string {
+  return String(raw ?? '').replace(/```[a-zA-Z0-9_-]*\r?\n?/g, '').replace(/`([^`]+)`/g, '$1');
+}
+
+function resolveWorkerId(rawAgent: string, workers: string[]): string {
+  const norm = normalizeAgent(rawAgent);
+  if (workers.includes(norm)) return norm;
+  const lower = rawAgent.trim().toLowerCase();
+  for (const w of workers) {
+    const disp = describeAgent(w).display.toLowerCase();
+    if (disp === lower || disp.startsWith(lower) || lower.startsWith(w.toLowerCase())) {
+      return w;
+    }
+  }
+  return '';
+}
+
+export function parseAssignAgentTag(
+  rawText: string,
+  workers: string[],
+): { agent: string; task: string } | null {
+  const cleaned = stripTagFences(rawText);
+  const blockMatch = /\[ASSIGN_AGENT\s+([\s\S]*?)\]/i.exec(cleaned);
+  if (!blockMatch) return null;
+  const attrs = blockMatch[1];
+  const agentMatch = /agent\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s\]]+))/i.exec(attrs);
+  const taskMatch = /task\s*=\s*(?:"([\s\S]*?)"|'([\s\S]*?)')/i.exec(attrs);
+  const rawAgent = (agentMatch?.[1] ?? agentMatch?.[2] ?? agentMatch?.[3] ?? '').trim();
+  const task = (taskMatch?.[1] ?? taskMatch?.[2] ?? '').trim();
+  if (!rawAgent || !task) return null;
+  const resolved = resolveWorkerId(rawAgent, workers);
+  return resolved ? { agent: resolved, task } : null;
+}
+
+export function parseConsultMasterTag(rawText: string): string | null {
+  const cleaned = stripTagFences(rawText);
+  const blockMatch = /\[CONSULT_MASTER\s+([\s\S]*?)\]/i.exec(cleaned);
+  if (!blockMatch) return null;
+  const attrs = blockMatch[1];
+  const qMatch = /question\s*=\s*(?:"([\s\S]*?)"|'([\s\S]*?)')/i.exec(attrs);
+  const q = (qMatch?.[1] ?? qMatch?.[2] ?? '').trim();
+  return q || null;
 }
 
 /**
@@ -71,6 +116,9 @@ export async function runOrchestration(
     images?: string[];
     missionId?: string;
     roleByAgent?: Record<string, string>;
+    approvalPollMs?: number;
+    approvalTtlSeconds?: number;
+    onProgress?: () => void;
   },
   runnerFn: UnifiedRunnerFn = runAgentUnified,
 ): Promise<OrchestrationResult> {
@@ -81,6 +129,23 @@ export async function runOrchestration(
   if (!agents.length) throw new Error('at least one runnable agent is required');
 
   const runId = `orc-${crypto.randomUUID().slice(0, 8)}`;
+  const onProgress = input.onProgress;
+  const runTracked = async (
+    ag: string,
+    activityLabel: string,
+    taskPrompt: string,
+    opts?: { systemPrompt?: string; mode?: 'advisory' | 'workspace_write'; timeoutMs?: number; images?: string[] },
+  ): Promise<UnifiedRunResult> => {
+    svc.setAgentActivity(ag, 'working', activityLabel);
+    onProgress?.();
+    try {
+      return await runnerFn(svc.root, ag, taskPrompt, opts);
+    } finally {
+      svc.setAgentActivity(ag, 'idle');
+      onProgress?.();
+    }
+  };
+  const emitRoom = (from: string, to: string, text: string): void => postRoomReply(svc, from, to, text, onProgress);
   const effectiveMode: OrchestrationMode = input.mode === 'debate' && agents.length < 2 ? 'direct' : input.mode;
   const baseContext = buildSharedContextPrompt(svc, { includeDiff: true, maxEvents: 10 });
   const sharedContext = [baseContext, input.extraContext?.trim()].filter(Boolean).join('\n\n');
@@ -90,6 +155,13 @@ export async function runOrchestration(
   const turns: OrchestrationTurn[] = [];
   const missionId = input.missionId?.trim() || undefined;
   const roleByAgent = input.roleByAgent ?? {};
+  if (effectiveMode === 'orchestration') {
+    agents.sort((a, b) => {
+      const aMaster = (roleByAgent[a] || '').toLowerCase() === 'master' ? 0 : 1;
+      const bMaster = (roleByAgent[b] || '').toLowerCase() === 'master' ? 0 : 1;
+      return aMaster - bMaster;
+    });
+  }
   const recordedPackets: HandoffPacket[] = [];
   let activeHandoff: HandoffPacket | null = missionId ? latestHandoffPacket(svc.root, missionId) : null;
 
@@ -130,14 +202,14 @@ export async function runOrchestration(
     const ag = agents[0];
     const missionNote = buildMissionInjection();
     const fullPrompt = `${sharedContext}\n\nUSER TASK:\n${prompt}${missionNote ? `\n\n${missionNote}` : ''}`;
-    const res = await runnerFn(svc.root, ag, fullPrompt, {
+    const res = await runTracked(ag, 'Yanıt hazırlıyor', fullPrompt, {
       systemPrompt: `You are collaborating inside Masiva Labs. Give a clear, complete engineering response grounded in the project context. ${CONCISE_ROOM_RULE}${designRule}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
       images: input.images,
     });
     const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
     turns.push({ round: 1, role: 'direct', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error });
-    postRoomReply(svc, ag, 'human', text);
+    emitRoom(ag, 'human', text);
     if (res.ok && res.reply) captureMissionHandoff(ag, res.reply);
     return { runId, mode: effectiveMode, turns, handoffPackets: recordedPackets.length ? recordedPackets : undefined };
   }
@@ -147,49 +219,47 @@ export async function runOrchestration(
     const r1Results = await Promise.all(
       agents.map(async (ag) => {
         const p1 = `${sharedContext}\n\nDEBATE TOPIC (Round 1):\n${prompt}\n\nState your concrete technical recommendation, trade-offs, and risks.`;
-        const res = await runnerFn(svc.root, ag, p1, {
+        const res = await runTracked(ag, 'İstişare Tur 1 görüşünü hazırlıyor', p1, {
           systemPrompt: `Round 1 of multi-agent technical debate. Be concrete, concise, and opinionated. ${CONCISE_ROOM_RULE}`,
           mode: 'advisory',
           images: input.images,
         });
         const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
-        return { round: 1, role: 'stance', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error };
+        const t = { round: 1, role: 'stance', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error };
+        emitRoom(ag, 'human', `[İstişare Tur 1] ${text}`);
+        return t;
       }),
     );
-    for (const t of r1Results) {
-      turns.push(t);
-      postRoomReply(svc, t.agent, 'human', `[İstişare Tur 1] ${t.text}`);
-    }
+    turns.push(...r1Results);
 
     // Round 2: cross-critique seeing all Round 1 answers
     const r1Transcript = r1Results.map((t) => `[${t.agent}]: ${t.text}`).join('\n\n');
     const r2Results = await Promise.all(
       agents.map(async (ag) => {
         const p2 = `${sharedContext}\n\nDEBATE TOPIC:\n${prompt}\n\nROUND 1 PROPOSALS:\n${r1Transcript}\n\nCritique blind spots in other agents' proposals and propose a converged final approach.`;
-        const res = await runnerFn(svc.root, ag, p2, {
+        const res = await runTracked(ag, 'İstişare Tur 2 değerlendirmesi yazıyor', p2, {
           systemPrompt: `Round 2 of multi-agent debate. Address disagreements and converge on actionable steps. ${CONCISE_ROOM_RULE}`,
           mode: 'advisory',
         });
         const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
-        return { round: 2, role: 'critique', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error };
+        const t = { round: 2, role: 'critique', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error };
+        emitRoom(ag, 'human', `[İstişare Tur 2] ${text}`);
+        return t;
       }),
     );
-    for (const t of r2Results) {
-      turns.push(t);
-      postRoomReply(svc, t.agent, 'human', `[İstişare Tur 2] ${t.text}`);
-    }
+    turns.push(...r2Results);
 
     // Synthesis by the lead agent
     const lead = agents[0];
     const fullDebate = [...r1Results, ...r2Results].map((t) => `[Tur ${t.round} - ${t.agent}]: ${t.text}`).join('\n\n');
     const synthPrompt = `Synthesize the following multi-agent debate into a clear, actionable engineering decision:\n\nTOPIC: ${prompt}\n\n${fullDebate}`;
-    const synthRes = await runnerFn(svc.root, lead, synthPrompt, {
+    const synthRes = await runTracked(lead, 'İstişare özetini hazırlıyor', synthPrompt, {
       systemPrompt: `Produce a crisp synthesis and agreed action items. ${CONCISE_ROOM_RULE}`,
       mode: 'advisory',
     });
     const synthesis =
       synthRes.ok && synthRes.reply ? synthRes.reply : r2Results.map((t) => `${t.agent}: ${t.text.slice(0, 180)}`).join(' | ');
-    postRoomReply(svc, lead, 'human', `[İstişare Özeti] ${synthesis}`);
+    emitRoom(lead, 'human', `[İstişare Özeti] ${synthesis}`);
     try {
       appendMemoryDecision(svc.root, lead, synthesis.slice(0, 400));
     } catch {
@@ -203,7 +273,7 @@ export async function runOrchestration(
     const reviewer = agents[1];
     const coderMissionNote = buildMissionInjection();
     const coderPrompt = `${sharedContext}\n\nIMPLEMENTATION TASK:\n${prompt}\n\nRespect active file locks and summarize files/changes clearly.${coderMissionNote ? `\n\n${coderMissionNote}` : ''}`;
-    const codeRes = await runnerFn(svc.root, coder, coderPrompt, {
+    const codeRes = await runTracked(coder, 'Kodlama görevini yürütüyor', coderPrompt, {
       systemPrompt: `You are the coder agent in a Code -> Review pipeline. Deliver concrete implementation changes/code. ${CONCISE_ROOM_RULE}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
       images: input.images,
@@ -217,7 +287,7 @@ export async function runOrchestration(
       transport: codeRes.transport,
       error: codeRes.ok ? undefined : codeRes.error,
     });
-    postRoomReply(svc, coder, 'human', `[Kodlama Çıktısı${reviewer ? ` -> ${reviewer}` : ''}] ${coderText}`);
+    emitRoom(coder, 'human', `[Kodlama Çıktısı${reviewer ? ` -> ${reviewer}` : ''}] ${coderText}`);
     if (codeRes.ok && codeRes.reply) captureMissionHandoff(coder, codeRes.reply, reviewer);
 
     const diffSummary = getGitDiffSummary(svc.root, 2500);
@@ -225,7 +295,7 @@ export async function runOrchestration(
     if (reviewer) {
       const revMissionNote = buildMissionInjection();
       const reviewPrompt = `${sharedContext}\n\nORIGINAL TASK:\n${prompt}\n\nCODER (${coder}) OUTPUT:\n${coderText}\n\n${diffSummary ? `GIT DIFF:\n${diffSummary}\n\n` : ''}${revMissionNote ? `${revMissionNote}\n\n` : ''}Audit the implementation for bugs, edge cases, regressions, and security issues.`;
-      const revRes = await runnerFn(svc.root, reviewer, reviewPrompt, {
+      const revRes = await runTracked(reviewer, `${coder} çıktısını inceliyor`, reviewPrompt, {
         systemPrompt: `You are the code reviewer agent. Report real bugs, edge cases, or PASS clearly. ${CONCISE_ROOM_RULE}`,
         mode: 'advisory',
       });
@@ -238,7 +308,7 @@ export async function runOrchestration(
         transport: revRes.transport,
         error: revRes.ok ? undefined : revRes.error,
       });
-      postRoomReply(svc, reviewer, 'human', `[İnceleme (${coder})] ${reviewText}`);
+      emitRoom(reviewer, 'human', `[İnceleme (${coder})] ${reviewText}`);
       if (revRes.ok && revRes.reply) captureMissionHandoff(reviewer, revRes.reply);
     }
 
@@ -271,6 +341,198 @@ export async function runOrchestration(
       synthesis,
       diffSummary: diffSummary || undefined,
       handoffTo,
+      handoffPackets: recordedPackets.length ? recordedPackets : undefined,
+    };
+  }
+
+  if (effectiveMode === 'orchestration') {
+    const master = agents[0];
+    const workers = agents.slice(1);
+    const workerListStr = workers.length
+      ? workers.map((w) => `${w}${roleByAgent[w] ? ` (${roleByAgent[w]})` : ''}`).join(', ')
+      : 'none';
+    const masterMissionNote = buildMissionInjection();
+    const hasWorkers = workers.length > 0;
+    const masterPlanPrompt =
+      `${sharedContext}\n\nUSER TASK:\n${prompt}\n\nTEAM WORKERS AVAILABLE: ${workerListStr}` +
+      (masterMissionNote ? `\n\n${masterMissionNote}` : '') +
+      `\n\nYou are the Master coordinator (${master}). Introduce yourself briefly as Master.` +
+      (hasWorkers
+        ? `\nPHASE 1 RULE (PLANNING ONLY): Do NOT write the implementation code or complete the worker's task yourself in Phase 1. ` +
+          `Analyze the request, state your plan briefly, and output this exact tag on its own line to delegate:\n` +
+          `[ASSIGN_AGENT agent="<worker_id>" task="<clear subtask>"]\n` +
+          `Use one of the exact worker IDs (${workers.join(', ')}) and STOP immediately after the tag.`
+        : `\nComplete the task directly yourself.`);
+
+    const masterRes = await runTracked(master, 'Master planı hazırlıyor', masterPlanPrompt, {
+      systemPrompt:
+        `You are the Master coordinator in Masiva Labs orchestration mode. Always introduce yourself as Master. ` +
+        (hasWorkers
+          ? `In Phase 1, ONLY plan and delegate using [ASSIGN_AGENT agent="..." task="..."]; do NOT do the worker's coding yourself. `
+          : '') +
+        `${CONCISE_ROOM_RULE}${designRule}`,
+      mode: hasWorkers ? 'advisory' : input.allowWrite ? 'workspace_write' : 'advisory',
+      images: input.images,
+    });
+    const masterText = masterRes.ok && masterRes.reply ? masterRes.reply : `[Hata] ${masterRes.error || 'Master yanıtı alınamadı'}`;
+    turns.push({
+      round: 1,
+      role: 'master-plan',
+      agent: master,
+      text: masterText,
+      transport: masterRes.transport,
+      error: masterRes.ok ? undefined : masterRes.error,
+    });
+    emitRoom(master, 'human', `[Master Plan] ${masterText}`);
+    if (masterRes.ok && masterRes.reply) captureMissionHandoff(master, masterText);
+
+    const assigned = parseAssignAgentTag(masterText, workers);
+    const requestedTarget = assigned?.agent ?? '';
+    const requestedTask = assigned?.task ?? '';
+
+    if (!assigned) {
+      try {
+        appendMemoryDecision(svc.root, master, masterText.slice(0, 400));
+      } catch {
+        /* ignore */
+      }
+      return {
+        runId,
+        mode: effectiveMode,
+        turns,
+        synthesis: masterText,
+        handoffPackets: recordedPackets.length ? recordedPackets : undefined,
+      };
+    }
+
+    const approval = svc.requestApproval({
+      agent: master,
+      category: 'agent_assign',
+      description: `${master} will assign ${requestedTask} to ${requestedTarget}, do you accept?`,
+      preview: requestedTask,
+      ttlSeconds: input.approvalTtlSeconds ?? 300,
+    });
+    onProgress?.();
+
+    const pollMs = Math.max(25, input.approvalPollMs ?? 300);
+    let resolved = svc.getApproval(approval.id);
+    while (resolved && resolved.status === 'pending') {
+      await new Promise((r) => setTimeout(r, pollMs));
+      svc.sweepExpiredApprovals();
+      resolved = svc.getApproval(approval.id);
+    }
+
+    if (resolved?.status === 'approved') {
+      const workerMissionNote = buildMissionInjection();
+      const workerPrompt =
+        `${sharedContext}\n\nMASTER (${master}) ASSIGNED SUBTASK:\n${requestedTask}\n\nOVERALL GOAL:\n${prompt}` +
+        (workerMissionNote ? `\n\n${workerMissionNote}` : '') +
+        `\n\nIf this task is too difficult or blocked, include [CONSULT_MASTER question="<your specific question>"] to consult ${master}.`;
+      const workerRes = await runTracked(requestedTarget, `Alt görev: ${requestedTask.slice(0, 60)}`, workerPrompt, {
+        systemPrompt: `You are ${requestedTarget} working under Master ${master} in Masiva Labs. ${CONCISE_ROOM_RULE}${designRule}`,
+        mode: input.allowWrite ? 'workspace_write' : 'advisory',
+      });
+      let workerText =
+        workerRes.ok && workerRes.reply ? workerRes.reply : `[Hata] ${workerRes.error || 'Ajan yanıtı alınamadı'}`;
+      turns.push({
+        round: 2,
+        role: 'worker',
+        agent: requestedTarget,
+        text: workerText,
+        transport: workerRes.transport,
+        error: workerRes.ok ? undefined : workerRes.error,
+      });
+      emitRoom(requestedTarget, master, `[${requestedTarget}] ${workerText}`);
+
+      const consultQuestion = parseConsultMasterTag(workerText);
+      if (consultQuestion) {
+        const guidanceRes = await runTracked(
+          master,
+          `${requestedTarget} ajanının sorusunu yanıtlıyor`,
+          `${requestedTarget} consulted you on subtask "${requestedTask}":\n${consultQuestion}\n\nProvide concise, actionable guidance.`,
+          {
+            systemPrompt: `You are Master ${master} advising ${requestedTarget}. ${CONCISE_ROOM_RULE}`,
+            mode: 'advisory',
+          },
+        );
+        const guidanceText =
+          guidanceRes.ok && guidanceRes.reply ? guidanceRes.reply : 'Devam et ve mevcut bağlamla en temiz çözümü üret.';
+        turns.push({ round: 3, role: 'master-consult', agent: master, text: guidanceText, transport: guidanceRes.transport });
+        emitRoom(master, requestedTarget, `[Master Danışma] ${guidanceText}`);
+
+        const retryRes = await runTracked(
+          requestedTarget,
+          'Master rehberliğiyle görevi tamamlıyor',
+          `Master (${master}) guidance:\n${guidanceText}\n\nComplete your subtask now: ${requestedTask}`,
+          {
+            systemPrompt: `You are ${requestedTarget} completing your assigned subtask with Master guidance. ${CONCISE_ROOM_RULE}`,
+            mode: input.allowWrite ? 'workspace_write' : 'advisory',
+          },
+        );
+        if (retryRes.ok && retryRes.reply) {
+          workerText = retryRes.reply;
+          turns.push({ round: 4, role: 'worker-final', agent: requestedTarget, text: workerText, transport: retryRes.transport });
+          emitRoom(requestedTarget, master, `[${requestedTarget} Güncel] ${workerText}`);
+        }
+      }
+
+      const synthRes = await runTracked(
+        master,
+        'Orkestrasyon özetini hazırlıyor',
+        `WORKER (${requestedTarget}) OUTPUT:\n${workerText}\n\nSynthesize the final result for the user's goal: ${prompt}`,
+        {
+          systemPrompt: `You are Master ${master}. Summarize the completed work clearly for the user. ${CONCISE_ROOM_RULE}`,
+          mode: 'advisory',
+        },
+      );
+      const synthesis = synthRes.ok && synthRes.reply ? synthRes.reply : workerText;
+      turns.push({ round: turns.length + 1, role: 'master-synthesis', agent: master, text: synthesis, transport: synthRes.transport });
+      emitRoom(master, 'human', `[Orkestrasyon Özeti] ${synthesis}`);
+      try {
+        appendMemoryDecision(svc.root, master, synthesis.slice(0, 400));
+      } catch {
+        /* ignore */
+      }
+      return {
+        runId,
+        mode: effectiveMode,
+        turns,
+        synthesis,
+        handoffPackets: recordedPackets.length ? recordedPackets : undefined,
+      };
+    }
+
+    // Denied or expired: Master completes the task itself
+    const selfRes = await runTracked(
+      master,
+      'Görevi kendi başına tamamlıyor',
+      `The user declined assigning "${requestedTask}" to ${requestedTarget}. Complete the task yourself:\n\n${prompt}`,
+      {
+        systemPrompt: `You are Master ${master}. User denied delegation, so solve the task directly yourself. ${CONCISE_ROOM_RULE}${designRule}`,
+        mode: input.allowWrite ? 'workspace_write' : 'advisory',
+        images: input.images,
+      },
+    );
+    const selfText = selfRes.ok && selfRes.reply ? selfRes.reply : `[Hata] ${selfRes.error || 'Yanıt alınamadı'}`;
+    turns.push({
+      round: 2,
+      role: 'master-self',
+      agent: master,
+      text: selfText,
+      transport: selfRes.transport,
+      error: selfRes.ok ? undefined : selfRes.error,
+    });
+    emitRoom(master, 'human', `[Master Kendisi Tamamladı] ${selfText}`);
+    try {
+      appendMemoryDecision(svc.root, master, selfText.slice(0, 400));
+    } catch {
+      /* ignore */
+    }
+    return {
+      runId,
+      mode: effectiveMode,
+      turns,
+      synthesis: selfText,
       handoffPackets: recordedPackets.length ? recordedPackets : undefined,
     };
   }
@@ -337,7 +599,7 @@ export async function runOrchestration(
       (prevOutput ? `\n\nPREVIOUS AGENT (${agents[i - 1]}) HANDOFF:\n${prevOutput}` : '') +
       (missionNote ? `\n\n${missionNote}` : '') +
       `\n\nYour turn (${i + 1}/${agents.length}): advance the solution cleanly.`;
-    const res = await runnerFn(svc.root, ag, relayPrompt, {
+    const res = await runTracked(ag, `Relay adım ${i + 1}/${agents.length} üzerinde çalışıyor`, relayPrompt, {
       systemPrompt: `You are step ${i + 1} of ${agents.length} in a Masiva Labs agent relay. ${CONCISE_ROOM_RULE}`,
       mode: input.allowWrite ? 'workspace_write' : 'advisory',
       images: i === 0 ? input.images : undefined,
@@ -351,7 +613,7 @@ export async function runOrchestration(
       transport: res.transport,
       error: res.ok ? undefined : res.error,
     });
-    postRoomReply(svc, ag, 'human', `[Relay ${i + 1}/${agents.length}${nextAg ? ` -> ${nextAg}` : ''}] ${text}`);
+    emitRoom(ag, 'human', `[Relay ${i + 1}/${agents.length}${nextAg ? ` -> ${nextAg}` : ''}] ${text}`);
     if (res.ok && res.reply) {
       prevOutput = res.reply;
       captureMissionHandoff(ag, res.reply, nextAg);

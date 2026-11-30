@@ -46,15 +46,17 @@ export const EFFORT_LABELS = {
 export const MODE_LABELS = {
   direct: 'Direct',
   task: 'Task',
+  orchestration: 'Orkestrasyon',
   code_review: 'Code Analysis',
   relay: 'Relay',
   debate: 'İstişare',
 };
 
 export const TASK_SUBMODES = [
-  { value: 'code_review', label: 'Code Analysis' },
-  { value: 'relay', label: 'Relay' },
-  { value: 'debate', label: 'İstişare' },
+  { value: 'orchestration', label: 'Orkestrasyon', desc: 'Master ajan diğer ajanları yönetir ve koordine eder' },
+  { value: 'code_review', label: 'Code Analysis', desc: '1. ajan kodlar, 2. ajan diff üzerinden denetler' },
+  { value: 'relay', label: 'Relay', desc: 'Seçili ajanlar çıktıyı sırayla devralır' },
+  { value: 'debate', label: 'İstişare', desc: 'Çoklu ajan fikir alışverişi ve sentez' },
 ];
 
 const VALID_THEMES = new Set(THEMES.map((t) => t.value));
