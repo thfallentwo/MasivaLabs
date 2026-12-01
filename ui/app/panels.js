@@ -1,6 +1,5 @@
-import { mountCanvas } from './canvas.js';
 import { renderCustomSelect } from './customSelect.js';
-import { mountDesignStudio } from './designStudio.js';
+import { getUiLang, t } from './i18n.js';
 import { escapeHtml } from './markdown.js';
 import {
   FONTS,
@@ -32,9 +31,10 @@ const ACCENT_SWATCHES = [
 const LANG_OPTIONS = [
   { value: 'tr', label: 'Türkçe (tr)' },
   { value: 'en', label: 'English (en)' },
+  { value: 'zh', label: '中文 (zh)' },
+  { value: 'es', label: 'Español (es)' },
   { value: 'de', label: 'Deutsch (de)' },
   { value: 'fr', label: 'Français (fr)' },
-  { value: 'es', label: 'Español (es)' },
   { value: 'ja', label: '日本語 (ja)' },
 ];
 
@@ -104,17 +104,16 @@ export function lucideIcon(name, cls = '') {
 }
 
 const SETTINGS_CATEGORIES = [
-  { id: 'account', label: 'Hesap & Profil', icon: 'user' },
-  { id: 'appearance', label: 'Görünüm', icon: 'palette' },
-  { id: 'general', label: 'Genel & Dil', icon: 'sliders' },
-  { id: 'git', label: 'Git & Bağlantılar', icon: 'git' },
-  { id: 'shortcuts', label: 'Kısayollar', icon: 'keyboard' },
-  { id: 'archive', label: 'Arşiv', icon: 'archive' },
-  { id: 'help', label: 'Yardım', icon: 'help' },
-  { id: 'contact', label: 'İletişim', icon: 'mail' },
+  { id: 'account', labelKey: 'set.catAccount', icon: 'user' },
+  { id: 'appearance', labelKey: 'set.catAppearance', icon: 'palette' },
+  { id: 'general', labelKey: 'set.catGeneral', icon: 'sliders' },
+  { id: 'memory', labelKey: 'set.catMemory', icon: 'layers' },
+  { id: 'git', labelKey: 'set.catGit', icon: 'git' },
+  { id: 'shortcuts', labelKey: 'set.catShortcuts', icon: 'keyboard' },
+  { id: 'archive', labelKey: 'set.catArchive', icon: 'archive' },
+  { id: 'help', labelKey: 'set.catHelp', icon: 'help' },
+  { id: 'contact', labelKey: 'set.catContact', icon: 'mail' },
 ];
-
-let cleanupCanvas = null;
 
 export function formatCompact(n) {
   const num = Number(n) || 0;
@@ -345,12 +344,14 @@ function renderSessionCard(r, isBound) {
 }
 
 function renderLiveTab() {
-  const { connected, detected } = getSessionRollups();
+  const { connected: rawConnected, detected: rawDetected } = getSessionRollups();
+  const connected = rawConnected.filter((r) => r.working);
+  const detected = rawDetected.filter((r) => r.working);
   const sessionAgents = new Set([...connected, ...detected].map((r) => r.agent));
   const roomRows = (store.state?.agents ?? [])
-    .filter((a) => a.status !== 'offline' && !sessionAgents.has(a.name))
+    .filter((a) => a.status === 'working' && !sessionAgents.has(a.name))
     .map((a) => {
-      const working = a.status === 'working';
+      const working = true;
       const added = Number(a.added || 0);
       const removed = Number(a.removed || 0);
       const net = added - removed;
@@ -385,39 +386,39 @@ function renderLiveTab() {
   return `
     <div class="card">
       <div class="card-title">
-        <span>Bu Sohbete Bağlı</span>
+        <span>${escapeHtml(t('rp.connectedTitle'))}</span>
         <span class="agent-badge">${connected.length}</span>
       </div>
       ${
         connected.length
           ? `<div class="live-activity-list">${connected.map((r) => renderSessionCard(r, true)).join('')}</div>`
-          : '<div class="card-desc">Bağlı IDE oturumu yok. Aşağıdan bir oturumu bu sohbete bağla.</div>'
+          : `<div class="card-desc">${escapeHtml(t('rp.connectedEmpty'))}</div>`
       }
     </div>
 
     <div class="card">
       <div class="card-title">
-        <span>Tespit Edilen Oturumlar</span>
-        <span class="agent-badge">${activeCount > 0 ? `${activeCount} Aktif` : `${readyCount} Hazır`}</span>
+        <span>${escapeHtml(t('rp.detectedTitle'))}</span>
+        <span class="agent-badge">${escapeHtml(activeCount > 0 ? t('rp.activeBadge', { n: activeCount }) : t('rp.readyBadge', { n: readyCount }))}</span>
       </div>
       ${
         detected.length || roomRows.length
           ? `<div class="live-activity-list">${detected.map((r) => renderSessionCard(r, false)).join('')}${roomRows.join('')}</div>`
-          : `<div class="card-desc">Şu an aktif görev yok — ajanlar hazır (${readyCount} çalıştırılabilir ajan).</div>`
+          : `<div class="card-desc">${escapeHtml(t('rp.detectedEmpty', { n: readyCount }))}</div>`
       }
     </div>
 
     <div class="card">
       <div class="card-title">
-        <span>5 Saatlik Limit Sayacı</span>
-        <span class="muted-sub">Sıfırlanma: ${escapeHtml(formatDurationMs(usage.resetInMs))}</span>
+        <span>${escapeHtml(t('rp.limitTitle'))}</span>
+        <span class="muted-sub">${escapeHtml(t('rp.limitReset', { time: formatDurationMs(usage.resetInMs) }))}</span>
       </div>
       ${renderUsageBars(usage)}
     </div>
   `;
 }
 
-function renderMemoryTab() {
+function renderMemorySettingsHtml() {
   const mem = store.memory?.memory;
   const brief = store.memory?.handoffBrief || '';
   const ctxMd = store.memory?.contextMarkdown || '';
@@ -435,215 +436,166 @@ function renderMemoryTab() {
   return `
     <div class="card">
       <div class="card-title">
-        <span>Kota Duvarı Devri (0 Kopyala-Yapıştır)</span>
+        <span>${escapeHtml(t('set.memHandoffTitle'))}</span>
       </div>
-      <div class="card-desc">Limit dolduğunda başka modele veya editöre geçmek için tek tıkla güncel bağlam özetini al veya doğrudan görev devret.</div>
-      <button type="button" class="btn btn-primary" data-copy-encoded="${encodeURIComponent(brief)}">Limit Devri Özetini Kopyala</button>
+      <div class="card-desc">${escapeHtml(t('set.memHandoffDesc'))}</div>
+      <button type="button" class="btn btn-primary" data-copy-encoded="${encodeURIComponent(brief)}">${escapeHtml(t('set.copyHandoff'))}</button>
     </div>
 
     <div class="card">
-      <div class="card-title"><span>Proje Hedefi & Karar Ekle</span></div>
-      <input id="mem-goal-input" class="field" placeholder="Ana proje hedefi..." value="${escapeHtml(mem?.goal || '')}" />
-      <input id="mem-decision-input" class="field" placeholder="Yeni karar notu (opsiyonel)..." />
-      <button type="button" class="btn" id="btn-save-memory">Hafızaya Kaydet</button>
+      <div class="card-title"><span>${escapeHtml(t('set.memGoalTitle'))}</span></div>
+      <input id="mem-goal-input" class="field" placeholder="${escapeHtml(t('set.memGoalPlaceholder'))}" value="${escapeHtml(mem?.goal || '')}" />
+      <input id="mem-decision-input" class="field" placeholder="${escapeHtml(t('set.memDecisionPlaceholder'))}" />
+      <button type="button" class="btn" id="btn-save-memory">${escapeHtml(t('set.memSave'))}</button>
     </div>
 
     <div class="card">
-      <div class="card-title"><span>Ajana Görev Devret (Handoff)</span></div>
+      <div class="card-title"><span>${escapeHtml(t('set.memAssignTitle'))}</span></div>
       ${renderCustomSelect({
         id: 'hof-to-select',
         name: 'hof-to',
         value: curTarget,
         options: targetOptions,
-        placeholder: 'Hedef ajan seç...',
+        placeholder: t('set.memAssignTarget'),
       })}
-      <input id="hof-goal-input" class="field" placeholder="Devredilecek görev..." />
-      <input id="hof-files-input" class="field" placeholder="İlgili dosyalar (virgülle, örn: src/auth.ts)" />
-      <button type="button" class="btn btn-primary" id="btn-send-handoff">Handoff Gönder</button>
+      <input id="hof-goal-input" class="field" placeholder="${escapeHtml(t('set.memAssignGoal'))}" />
+      <input id="hof-files-input" class="field" placeholder="${escapeHtml(t('set.memAssignFiles'))}" />
+      <button type="button" class="btn btn-primary" id="btn-send-handoff">${escapeHtml(t('set.memAssignBtn'))}</button>
     </div>
 
     <div class="card">
       <div class="card-title">
         <span>.masivalabs/context.md</span>
-        <button type="button" class="sub-chip" data-copy-encoded="${encodeURIComponent(ctxMd)}">Kopyala</button>
+        <button type="button" class="sub-chip" data-copy-encoded="${encodeURIComponent(ctxMd)}">${escapeHtml(t('msg.copy'))}</button>
       </div>
-      <pre class="mono-box">${escapeHtml(ctxMd || 'Henüz bağlam yok.')}</pre>
+      <pre class="mono-box">${escapeHtml(ctxMd || t('set.memNoContext'))}</pre>
     </div>
   `;
 }
 
-function renderLocksTab() {
-  const locks = store.state?.locks ?? [];
-  const diffSummary = store.memory?.diffSummary || '';
-  const diffs = store.diffs ?? [];
-
-  return `
-    <div class="card">
-      <div class="card-title">
-        <span style="display:inline-flex;align-items:center;gap:6px">${lucideIcon('lock')} Aktif Kilitler (${locks.length})</span>
-      </div>
-      ${
-        locks.length
-          ? locks
-              .map(
-                (l) => `
-          <div class="list-item">
-            <div style="min-width:0">
-              <div class="mono-text" style="font-size:12px">${escapeHtml(l.file)}</div>
-              <div class="muted-sub">Tutan: ${escapeHtml(agentDisplay(l.agent))}</div>
-            </div>
-            <button type="button" class="sub-chip" data-unlock-file="${escapeHtml(l.file)}">Kilidi Aç</button>
-          </div>
-        `,
-              )
-              .join('')
-          : '<div class="card-desc">Aktif dosya kilidi yok.</div>'
-      }
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span>Çalışma Ağacı (Git Diff)</span></div>
-      <pre class="mono-box">${escapeHtml(diffSummary || 'Temiz çalışma ağacı (değişiklik yok).')}</pre>
-    </div>
-
-    ${
-      diffs.length
-        ? `<div class="card">
-            <div class="card-title"><span>Son Ölçülen Diff Kayıtları</span></div>
-            ${diffs
-              .slice(-8)
-              .reverse()
-              .map(
-                (d) => `
-              <div class="list-item">
-                <span class="mono-text" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(d.file)}</span>
-                <span style="font-size:11.5px;flex-shrink:0"><span style="color:var(--good)">+${d.added}</span> <span style="color:var(--bad)">-${d.removed}</span></span>
-              </div>
-            `,
-              )
-              .join('')}
-          </div>`
-        : ''
-    }
-  `;
+function getAgentFilesList() {
+  const deletedSet = new Set(store.deletedFiles ?? []);
+  const byFile = new Map();
+  for (const ev of store.events ?? []) {
+    if (!ev?.file || ev.file === '-' || deletedSet.has(ev.file)) continue;
+    const prev = byFile.get(ev.file);
+    const isCreated = ev.action === 'CREATED';
+    byFile.set(ev.file, {
+      file: ev.file,
+      agent: ev.agent || prev?.agent || 'agent',
+      action: prev?.action === 'CREATED' ? 'CREATED' : isCreated ? 'CREATED' : ev.action || 'MODIFIED',
+      added: (prev?.added || 0) + (Number(ev.added) || 0),
+      removed: (prev?.removed || 0) + (Number(ev.removed) || 0),
+      ts: Math.max(prev?.ts || 0, Number(ev.ts) || 0),
+    });
+  }
+  for (const df of store.diffs ?? []) {
+    if (!df?.file || df.file === '-' || deletedSet.has(df.file)) continue;
+    const prev = byFile.get(df.file);
+    byFile.set(df.file, {
+      file: df.file,
+      agent: df.agent || prev?.agent || 'agent',
+      action: prev?.action || 'MODIFIED',
+      added: Math.max(prev?.added || 0, Number(df.added) || 0),
+      removed: Math.max(prev?.removed || 0, Number(df.removed) || 0),
+      ts: Math.max(prev?.ts || 0, Number(df.ts) || 0),
+    });
+  }
+  return [...byFile.values()].sort((a, b) => b.ts - a.ts);
 }
 
 function renderFilesTab() {
-  const files = store.treeFiles ?? [];
-  const filter = (document.getElementById('files-filter-input')?.value || '').trim().toLowerCase();
-  const visible = filter ? files.filter((f) => f.toLowerCase().includes(filter)) : files;
-  const preview = store.previewFile;
+  const allItems = getAgentFilesList();
+  const hiddenSet = new Set(store.hiddenFiles ?? []);
+  const hiddenCount = allItems.filter((it) => hiddenSet.has(it.file)).length;
+  const items = store.showHiddenFiles ? allItems : allItems.filter((it) => !hiddenSet.has(it.file));
 
   return `
     <div class="card">
       <div class="card-title">
-        <span>Proje Dosyaları (${visible.length})</span>
-        <button type="button" class="sub-chip" id="btn-refresh-tree">Yenile</button>
-      </div>
-      <div class="custom-searchbar">
-        ${lucideIcon('search')}
-        <input id="files-filter-input" placeholder="Dosya ara..." value="${escapeHtml(filter)}" autocomplete="off" />
-        ${filter ? '<button type="button" class="custom-searchbar-clear" data-clear-input="files-filter-input">×</button>' : ''}
+        <span>${escapeHtml(t('rp.agentFilesTitle', { n: items.length }))}</span>
+        ${
+          hiddenCount > 0
+            ? `<button type="button" class="sub-chip${store.showHiddenFiles ? ' active' : ''}" id="btn-toggle-hidden-files">${escapeHtml(store.showHiddenFiles ? t('rp.hideHidden') : t('rp.showHidden', { n: hiddenCount }))}</button>`
+            : ''
+        }
       </div>
       <div class="file-tree-list">
         ${
-          visible.length
-            ? visible
-                .slice(0, 160)
-                .map(
-                  (f) => `
-              <button type="button" class="list-item file-row${preview?.path === f ? ' active' : ''}" data-preview-file="${escapeHtml(f)}">
-                <span class="mono-text">${escapeHtml(f)}</span>
-              </button>
-            `,
-                )
+          items.length
+            ? items
+                .map((it) => {
+                  const shortName = String(it.file).replace(/\\/g, '/').split('/').pop() || it.file;
+                  const isHidden = hiddenSet.has(it.file);
+                  return `
+              <div class="agent-file-row">
+                <div class="agent-file-main">
+                  <button type="button" class="agent-file-link mono-text" data-inspect-file="${escapeHtml(it.file)}" title="${escapeHtml(it.file)}" style="background:none;border:none;padding:0;cursor:pointer;text-align:left">📄 ${escapeHtml(shortName)}</button>
+                  <span class="agent-file-path mono-text">${escapeHtml(it.file)}</span>
+                </div>
+                <div class="agent-file-meta">
+                  <span class="agent-badge">${escapeHtml(it.action)}</span>
+                  <span class="muted-sub">${escapeHtml(agentDisplay(it.agent))}</span>
+                  ${diffBadge(it.added, it.removed)}
+                  <button type="button" class="sub-chip" data-inspect-file="${escapeHtml(it.file)}">${escapeHtml(t('rp.inspect'))}</button>
+                  <button type="button" class="sub-chip" data-toggle-hide-file="${escapeHtml(it.file)}">${escapeHtml(isHidden ? t('rp.show') : t('rp.hide'))}</button>
+                  <button type="button" class="sub-chip" data-delete-file="${escapeHtml(it.file)}">${escapeHtml(t('rp.delete'))}</button>
+                </div>
+              </div>
+            `;
+                })
                 .join('')
-            : '<div class="card-desc">Dosya listesi yüklenmedi veya eşleşme yok.</div>'
+            : `<div class="card-desc">${escapeHtml(t('rp.noFiles'))}</div>`
         }
       </div>
     </div>
-
-    ${
-      preview
-        ? `<div class="card">
-            <div class="card-title">
-              <span class="mono-text" style="text-transform:none">${escapeHtml(preview.path)}</span>
-              <div style="display:flex;gap:6px">
-                <button type="button" class="sub-chip" data-copy-encoded="${encodeURIComponent(preview.content || '')}">Kopyala</button>
-                <button type="button" class="sub-chip" id="btn-close-file-preview">Kapat</button>
-              </div>
-            </div>
-            <pre class="mono-box">${escapeHtml(preview.content || '')}</pre>
-          </div>`
-        : ''
-    }
   `;
 }
 
-let cleanupRightCanvas = null;
-let savedRightCanvasOpts = {};
+export function renderRightCanvasTab(body) {
+  const preview = store.previewFile;
+  const recentFiles = getAgentFilesList().slice(0, 6);
 
-function disposeRightCanvas() {
-  if (cleanupRightCanvas) {
-    cleanupRightCanvas();
-    cleanupRightCanvas = null;
-  }
-}
-
-export function renderRightCanvasTab(body, opts = {}) {
-  const merged = { ...savedRightCanvasOpts, ...opts };
-  if (opts.onSendCanvasImage || opts.onSendDesignPrompt) savedRightCanvasOpts = merged;
-  const { onSendCanvasImage, onSendDesignPrompt } = merged;
-  const sub = store.canvasSubTab === 'code' || store.canvasSubTab === 'sketch' ? store.canvasSubTab : 'design';
-  const codeDoc = store.activeCodeDoc || { title: 'snippet.js', lang: 'javascript', code: '' };
-
-  if (sub === 'sketch' && body.dataset.mountedRpCanvas === 'sketch' && body.querySelector('.canvas-studio')) {
-    return;
-  }
-
-  disposeRightCanvas();
-  body.innerHTML = `
-    <div class="rp-canvas-shell">
-      <div class="cust-tabs" style="margin-bottom:10px">
-        <button type="button" class="cust-tab-btn${sub === 'design' ? ' active' : ''}" data-canvas-sub="design">Design</button>
-        <button type="button" class="cust-tab-btn${sub === 'code' ? ' active' : ''}" data-canvas-sub="code">Code</button>
-        <button type="button" class="cust-tab-btn${sub === 'sketch' ? ' active' : ''}" data-canvas-sub="sketch">Sketch</button>
-      </div>
-      <div id="rp-canvas-mount" class="rp-canvas-mount"></div>
-    </div>
-  `;
-  const mount = body.querySelector('#rp-canvas-mount');
-  if (!mount) return;
-
-  if (sub === 'design') {
-    body.dataset.mountedRpCanvas = 'design';
-    cleanupRightCanvas = mountDesignStudio(mount, {
-      onSyncPrompt: (doc) => {
-        if (typeof onSendDesignPrompt === 'function') onSendDesignPrompt(doc);
-      },
-    });
-    return;
-  }
-
-  if (sub === 'code') {
-    body.dataset.mountedRpCanvas = 'code';
-    mount.innerHTML = `
-      <div class="code-studio">
-        <div class="row-between" style="margin-bottom:8px;gap:8px">
-          <span class="agent-badge mono-text">${escapeHtml(codeDoc.title || 'code')} · ${escapeHtml(codeDoc.lang || 'text')}</span>
-          <div style="display:flex;gap:6px">
-            <button type="button" class="sub-chip" id="btn-code-copy">Kopyala</button>
-            <button type="button" class="btn btn-primary" id="btn-code-send">Sohbete Gönder</button>
+  if (preview) {
+    const fileUrl = `/api/file?path=${encodeURIComponent(preview.path)}&raw=1`;
+    body.innerHTML = `
+      <div class="card">
+        <div class="card-title">
+          <span class="mono-text" style="text-transform:none;word-break:break-all">${escapeHtml(preview.path)}</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="sub-chip" data-copy-encoded="${encodeURIComponent(preview.content || '')}">${escapeHtml(t('msg.copy'))}</button>
+            <a class="sub-chip" href="${fileUrl}" target="_blank" rel="noopener">${escapeHtml(t('rp.downloadOpen'))}</a>
+            <button type="button" class="sub-chip" id="btn-close-file-preview">${escapeHtml(t('view.close'))}</button>
           </div>
         </div>
-        <textarea id="code-studio-editor" class="field mono-text code-studio-editor" spellcheck="false" placeholder="Sohbetteki herhangi bir kod bloğundan 'Code\\'da Aç' butonuna bas veya buraya kod yaz...">${escapeHtml(codeDoc.code || '')}</textarea>
+        <pre class="mono-box" style="max-height:72vh;overflow:auto">${escapeHtml(preview.content || '')}</pre>
       </div>
     `;
     return;
   }
 
-  body.dataset.mountedRpCanvas = 'sketch';
-  cleanupRightCanvas = mountCanvas(mount, onSendCanvasImage);
+  body.innerHTML = `
+    <div class="card">
+      <div class="card-title"><span>${escapeHtml(t('rp.canvasTitle'))}</span></div>
+      <div class="card-desc">${escapeHtml(t('rp.canvasDesc'))}</div>
+      ${
+        recentFiles.length
+          ? `<div class="file-tree-list" style="margin-top:10px">
+              ${recentFiles
+                .map((it) => {
+                  const shortName = String(it.file).replace(/\\/g, '/').split('/').pop() || it.file;
+                  return `
+                <div class="agent-file-row">
+                  <button type="button" class="agent-file-link mono-text" data-inspect-file="${escapeHtml(it.file)}" style="background:none;border:none;padding:0;cursor:pointer;text-align:left">📄 ${escapeHtml(shortName)}</button>
+                  <button type="button" class="sub-chip" data-inspect-file="${escapeHtml(it.file)}">${escapeHtml(t('rp.inspect'))}</button>
+                </div>`;
+                })
+                .join('')}
+            </div>`
+          : ''
+      }
+    </div>
+  `;
 }
 
 export function renderRightPanel(opts = {}) {
@@ -662,7 +614,9 @@ export function renderRightPanel(opts = {}) {
     toggleBtn.classList.toggle('active', Boolean(store.rightPanelOpen));
   }
 
-  const tab = store.rightTab || 'live';
+  const validTabs = new Set(['live', 'canvas', 'sources', 'files']);
+  const tab = validTabs.has(store.rightTab) ? store.rightTab : 'live';
+  if (store.rightTab !== tab) store.rightTab = tab;
   document.querySelectorAll('.rp-tab[data-rp-tab]').forEach((el) => {
     el.classList.toggle('active', el.dataset.rpTab === tab);
   });
@@ -673,20 +627,8 @@ export function renderRightPanel(opts = {}) {
     renderRightCanvasTab(body, opts);
     return;
   }
-
-  disposeRightCanvas();
-  delete body.dataset.mountedRpCanvas;
-
-  if (tab === 'memory') {
-    body.innerHTML = renderMemoryTab();
-    return;
-  }
   if (tab === 'sources') {
     body.innerHTML = renderSourcesTab();
-    return;
-  }
-  if (tab === 'locks') {
-    body.innerHTML = renderLocksTab();
     return;
   }
   if (tab === 'files') {
@@ -701,10 +643,10 @@ function renderSourcesTab() {
   return `
     <div class="card">
       <div class="card-title">
-        <span style="display:inline-flex;align-items:center;gap:6px">${lucideIcon('sources')} Proje & Sohbet Kaynakları (${sources.length})</span>
-        <button type="button" class="btn btn-primary" id="btn-upload-source">+ Dosya Ekle</button>
+        <span style="display:inline-flex;align-items:center;gap:6px">${lucideIcon('sources')} ${escapeHtml(t('rp.sourcesTitle', { n: sources.length }))}</span>
+        <button type="button" class="btn btn-primary" id="btn-upload-source">${escapeHtml(t('rp.addFile'))}</button>
       </div>
-      <div class="card-desc">Buraya eklenen dosyalar sohbet boyunca .masivalabs/sources içinde saklanır; tüm ajanlar istedikleri zaman okuyabilir.</div>
+      <div class="card-desc">${escapeHtml(t('rp.sourcesDesc'))}</div>
       ${
         sources.length
           ? `<div class="live-activity-list" style="margin-top:8px">
@@ -716,13 +658,13 @@ function renderSourcesTab() {
                     <div class="mono-text" style="font-size:12px;font-weight:600">${escapeHtml(s.name)}</div>
                     <div class="muted-sub">${formatCompact(s.size || 0)} B · ${escapeHtml(s.mime || 'dosya')}</div>
                   </div>
-                  <button type="button" class="sub-chip" data-del-source="${escapeHtml(s.name)}">Sil</button>
+                  <button type="button" class="sub-chip" data-del-source="${escapeHtml(s.name)}">${escapeHtml(t('rp.delete'))}</button>
                 </div>
               `,
                 )
                 .join('')}
             </div>`
-          : '<div class="card-desc" style="margin-top:8px">Henüz kaynak dosyası eklenmedi (opsiyonel).</div>'
+          : `<div class="card-desc" style="margin-top:8px">${escapeHtml(t('rp.noSourcesOpt'))}</div>`
       }
       <input type="file" id="source-upload-input" multiple hidden />
     </div>
@@ -740,7 +682,59 @@ function getAgentMcpSnippet(agentSlug) {
   };
 }
 
+function renderAgentMemoryPanel(agentSlug) {
+  const entries = store.activeAgentMemories ?? [];
+  const disp = agentDisplay(agentSlug);
+  return `
+    <div class="agent-mem-shell">
+      <div class="agent-mem-header">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <button type="button" class="sub-chip" id="btn-agent-mem-back">← Ajanlar</button>
+          <img class="agent-icon" src="${agentIconPath(agentSlug)}" alt="" />
+          <div style="min-width:0">
+            <div style="font-weight:600;font-size:14px">${escapeHtml(disp)} · Bellek</div>
+            <div class="muted-sub">${entries.length} kayıtlı blok</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card agent-mem-add-row">
+        <div class="card-title"><span>Belleğe Elle Ekle</span></div>
+        <textarea id="agent-mem-new-input" class="field" rows="2" placeholder="${escapeHtml(disp)} belleğine kalıcı not veya kural ekle..."></textarea>
+        <div style="display:flex;justify-content:flex-end">
+          <button type="button" class="btn btn-primary" id="btn-agent-mem-add">Belleğe Kaydet</button>
+        </div>
+      </div>
+
+      <div class="agent-mem-list">
+        ${
+          entries.length
+            ? entries
+                .map((m) => {
+                  const when = m.createdAt ? new Date(m.createdAt).toLocaleString() : '';
+                  const srcLabel = m.source === 'agent' ? 'Ajan' : 'Manuel';
+                  return `
+                <div class="agent-mem-block">
+                  <div class="agent-mem-block-text">${escapeHtml(m.text)}</div>
+                  <div class="agent-mem-block-meta">
+                    <span><span class="agent-badge">${escapeHtml(srcLabel)}</span>${when ? ` · ${escapeHtml(when)}` : ''}</span>
+                    <button type="button" class="sub-chip" data-del-agent-mem="${escapeHtml(m.id)}">Sil</button>
+                  </div>
+                </div>
+              `;
+                })
+                .join('')
+            : '<div class="card"><div class="card-desc">Bu ajanın belleğinde henüz kayıt yok. Yukarıdan elle ekleyebilir veya ajan sohbet sırasında kendisi kaydedebilir.</div></div>'
+        }
+      </div>
+    </div>
+  `;
+}
+
 function renderAgentsView() {
+  if (store.activeMemoryAgent) {
+    return renderAgentMemoryPanel(store.activeMemoryAgent);
+  }
   const ol = store.ollama;
   const allAgents = [
     ...runnableAgents().map((a) => ({ ...a, _badge: 'Aktif', _tone: 'good' })),
@@ -833,6 +827,7 @@ function renderAgentsView() {
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
                   <span class="agent-badge is-${a._tone}">${escapeHtml(a._badge)}</span>
+                  <button type="button" class="sub-chip" data-view-agent-memory="${escapeHtml(a.agent)}">View Memory${store.agentMemoryCounts?.[a.agent] ? ` (${store.agentMemoryCounts[a.agent]})` : ''}</button>
                   <button type="button" class="sub-chip${isExpanded ? ' active' : ''}" data-agent-cfg="${escapeHtml(a.agent)}">${isExpanded ? 'Kapat' : 'Ayarla'}</button>
                 </div>
               </div>
@@ -1096,38 +1091,38 @@ function buildSettingsRows() {
     // General & Language
     {
       cat: 'general',
-      catLabel: 'Genel & Dil',
-      title: 'Proje Dili',
-      keywords: 'dil language türkçe english deutsch français español genel',
+      catLabel: t('set.catGeneral'),
+      title: t('set.projectLang'),
+      keywords: 'dil language türkçe english deutsch français español 中文 chinese genel',
       html: `
         <div class="settings-row">
           <div class="settings-row-info">
-            <div class="settings-row-title">Proje Dili</div>
-            <div class="card-desc">Ajan yanıtları ve ortak proje kuralları için varsayılan dil.</div>
+            <div class="settings-row-title">${escapeHtml(t('set.projectLang'))}</div>
+            <div class="card-desc">${escapeHtml(t('set.projectLangDesc'))}</div>
           </div>
           <div class="settings-row-ctrl">
             ${renderCustomSelect({
               id: 'lang-select',
               name: 'uiLang',
-              value: curLang,
+              value: getUiLang() || curLang,
               options: LANG_OPTIONS,
-              placeholder: 'Dil seç...',
+              placeholder: t('set.selectLang'),
             })}
-            <button type="button" class="btn" id="btn-save-lang">Kaydet</button>
+            <button type="button" class="btn" id="btn-save-lang">${escapeHtml(t('set.save'))}</button>
           </div>
         </div>
       `,
     },
     {
       cat: 'general',
-      catLabel: 'Genel & Dil',
-      title: 'Kısa Ajan Özetleri (2–3 Satır)',
+      catLabel: t('set.catGeneral'),
+      title: t('set.conciseTitle'),
       keywords: 'özet kısa concise ajan çıktı 2-3 satır okunabilirlik',
       html: `
         <div class="settings-row">
           <div class="settings-row-info">
-            <div class="settings-row-title">Kısa Ajan Özetleri (2–3 Satır)</div>
-            <div class="card-desc">Uzun ajan yanıtlarını sohbet akışında 2–3 satırlık özet kartlar halinde göster, detay için aç.</div>
+            <div class="settings-row-title">${escapeHtml(t('set.conciseTitle'))}</div>
+            <div class="card-desc">${escapeHtml(t('set.conciseDesc'))}</div>
           </div>
           <label class="switch-toggle">
             <input type="checkbox" id="toggle-concise" ${store.conciseMode !== false ? 'checked' : ''} />
@@ -1290,6 +1285,15 @@ gemini mcp add masiva-labs node "${escapeHtml(distCli || 'dist/index.js')}"</pre
       `,
     },
 
+    // Memory (moved from right panel)
+    {
+      cat: 'memory',
+      catLabel: 'Hafıza',
+      title: 'Hafıza, Hedefler & Görev Devri',
+      keywords: 'hafıza memory handoff devir kota bağlam context.md hedef karar',
+      html: renderMemorySettingsHtml(),
+    },
+
     // Git & Connections
     {
       cat: 'git',
@@ -1429,12 +1433,12 @@ function renderClaudeSettingsView() {
         data-settings-tab="${c.id}"
       >
         ${lucideIcon(c.icon)}
-        <span>${escapeHtml(c.label)}</span>
+        <span>${escapeHtml(t(c.labelKey))}</span>
       </button>
     `;
   }).join('');
 
-  const paneTitle = qNorm ? `Arama Sonuçları (${visibleRows.length})` : activeCatObj?.label || 'Ayarlar';
+  const paneTitle = qNorm ? t('set.searchResults', { n: visibleRows.length }) : (activeCatObj ? t(activeCatObj.labelKey) : t('view.settings'));
   const contentHtml = visibleRows.length
     ? visibleRows
         .map((r) =>
@@ -1443,7 +1447,7 @@ function renderClaudeSettingsView() {
             : r.html,
         )
         .join('')
-    : '<div class="settings-row"><div class="settings-row-info"><div class="settings-row-title">Eşleşen ayar bulunamadı.</div></div></div>';
+    : `<div class="settings-row"><div class="settings-row-info"><div class="settings-row-title">${escapeHtml(t('set.noMatch'))}</div></div></div>`;
 
   return `
     <div class="settings-shell">
@@ -1452,7 +1456,7 @@ function renderClaudeSettingsView() {
           ${lucideIcon('search')}
           <input
             id="settings-search-input"
-            placeholder="Ara"
+            placeholder="${escapeHtml(t('set.search'))}"
             value="${escapeHtml(query)}"
             autocomplete="off"
           />
@@ -1829,14 +1833,6 @@ export function renderViewOverlay(onCanvasSend) {
     overlay.setAttribute('aria-hidden', 'true');
     overlay.classList.remove('is-open');
     viewCard?.classList.remove('is-settings');
-    if (cleanupCanvas) {
-      cleanupCanvas();
-      cleanupCanvas = null;
-    }
-    if (body.dataset.mountedView === 'canvas') {
-      delete body.dataset.mountedView;
-      body.innerHTML = '';
-    }
     return;
   }
 
@@ -1847,51 +1843,33 @@ export function renderViewOverlay(onCanvasSend) {
   viewCard?.classList.toggle('is-settings', isSettingsModal);
 
   if (view === 'plugins') {
-    titleEl.textContent = 'Plugins';
+    titleEl.textContent = t('view.plugins');
     body.innerHTML = renderPluginsView();
     return;
   }
 
-  if (view === 'canvas') {
-    titleEl.textContent = 'Çizim Tuvali (Canvas)';
-    if (body.dataset.mountedView === 'canvas' && body.querySelector('.canvas-studio')) {
-      return;
-    }
-    if (cleanupCanvas) {
-      cleanupCanvas();
-      cleanupCanvas = null;
-    }
-    body.dataset.mountedView = 'canvas';
-    cleanupCanvas = mountCanvas(body, onCanvasSend);
-    return;
-  }
-
-  if (cleanupCanvas) {
-    cleanupCanvas();
-    cleanupCanvas = null;
-  }
   delete body.dataset.mountedView;
 
   if (view === 'agents') {
-    titleEl.textContent = 'Ajanlar';
+    titleEl.textContent = t('view.agents');
     body.innerHTML = renderAgentsView();
     return;
   }
 
   if (view === 'customization') {
-    titleEl.textContent = 'Customization · Görevler & Yetenekler';
+    titleEl.textContent = `${t('nav.customization')} · ${t('nav.tasks')} & ${t('nav.skills')}`;
     body.innerHTML = renderCustomizationView();
     return;
   }
 
   if (view === 'project_create') {
-    titleEl.textContent = 'Proje Grubu Oluştur';
+    titleEl.textContent = t('pw.title');
     body.innerHTML = renderProjectGroupModal();
     return;
   }
 
   if (isSettingsModal) {
-    titleEl.textContent = 'Ayarlar';
+    titleEl.textContent = t('view.settings');
     body.innerHTML = renderClaudeSettingsView();
   }
 }

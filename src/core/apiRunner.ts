@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildAgentMemoryPrompt } from './agentMemory';
 import { CATALOG_AGENTS, describeAgent, MCP_IDE_AGENTS, normalizeAgent, type AgentCapability } from './agents';
 import { readAgentPrefs } from './customization';
 import { resolveDeliveryMode } from './dispatcher';
@@ -266,7 +267,6 @@ const AGENT_CLI_SPECS: Record<string, CliSpec> = {
         '--skip-git-repo-check',
         ...permFlags,
         '--ephemeral',
-        '--ignore-user-config',
         '--color',
         'never',
         ...(m ? ['-m', m] : []),
@@ -1013,7 +1013,8 @@ export async function runAgentUnified(
     opts?.systemPrompt ||
     'You are an engineering agent inside Masiva Labs. Use the provided project context and be clear, accurate, and actionable.';
   const awareness = buildTeamAwarenessPrompt(root, ag);
-  const sys = [awareness, baseSys].filter(Boolean).join('\n\n');
+  const memBlock = buildAgentMemoryPrompt(root, ag);
+  const sys = [awareness, memBlock, baseSys].filter(Boolean).join('\n\n');
 
   if (hasAgentApiKey(root, ag)) {
     const reply = await runAgentApiCall(root, ag, prompt, sys, ap?.selectedModel, fetch, opts?.images);
@@ -1029,7 +1030,10 @@ export async function runAgentUnified(
 
   if (hasReadyAgentCli(ag)) {
     const effectiveProfile =
-      opts?.permissionProfile ?? ap?.permissionProfile ?? 'workspace_write';
+      opts?.permissionProfile ??
+      (opts?.mode === 'workspace_write' && ap?.permissionProfile === 'read_only'
+        ? 'workspace_write'
+        : ap?.permissionProfile ?? 'workspace_write');
     const r = await runAgentCliWithError(root, ag, prompt, sys, opts?.timeoutMs ?? defaultCliTimeoutMs(), {
       model: ap?.selectedModel,
       effort: ap?.reasoningEffort,

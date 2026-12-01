@@ -63,9 +63,10 @@ export async function translatePrompt(
     (hasAgentApiKey(root, chosenAgent) || chosenAgent === 'ollama' || hasReadyAgentCli(chosenAgent))
   ) {
     try {
-      const r = await runAgentUnified(root, chosenAgent, masked, sysPrompt);
-      if (r.ok && r.text.trim()) {
-        return { translated: restoreProtected(r.text.trim(), tokens), provider: chosenAgent };
+      const r = await runAgentUnified(root, chosenAgent, masked, { systemPrompt: sysPrompt, mode: 'advisory' });
+      const reply = r.reply?.trim();
+      if (r.ok && reply) {
+        return { translated: restoreProtected(reply, tokens), provider: chosenAgent };
       }
     } catch {
       /* fallback below */

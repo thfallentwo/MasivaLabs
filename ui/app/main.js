@@ -1,5 +1,6 @@
 import { apiGet, apiPost, connectSse } from './api.js';
 import { wireCustomSelects } from './customSelect.js';
+import { applyDomTranslations, getUiLang, setUiLang, t as tr } from './i18n.js';
 import { refreshMissionStripData } from './missionStrip.js';
 import { getSessionRollups, renderRightPanel, renderViewOverlay } from './panels.js';
 import { openProjectWizard } from './projectWizard.js';
@@ -114,7 +115,7 @@ function ensureActiveChatLockFromEvents() {
 }
 
 async function refreshFast() {
-  const [memRes, keysRes, skillsRes, treeRes, gitRes, usageRes, prefsRes, srcRes, extMcpRes] = await Promise.allSettled([
+  const [memRes, keysRes, skillsRes, treeRes, gitRes, usageRes, prefsRes, srcRes, extMcpRes, agMemRes] = await Promise.allSettled([
     apiGet('/api/memory'),
     apiGet('/api/settings/api-keys'),
     apiGet('/api/skills'),
@@ -124,6 +125,7 @@ async function refreshFast() {
     apiGet('/api/agents/prefs'),
     apiGet('/api/project/sources'),
     apiGet('/api/mcp/external'),
+    apiGet('/api/agent-memory'),
   ]);
   if (memRes.status === 'fulfilled') store.memory = memRes.value;
   if (keysRes.status === 'fulfilled') store.apiKeys = keysRes.value.keys ?? [];
@@ -132,6 +134,7 @@ async function refreshFast() {
   if (gitRes.status === 'fulfilled') store.gitStatus = gitRes.value;
   if (srcRes.status === 'fulfilled') store.projectSources = srcRes.value.sources ?? [];
   if (extMcpRes.status === 'fulfilled') store.externalMcps = extMcpRes.value.servers ?? [];
+  if (agMemRes.status === 'fulfilled') store.agentMemoryCounts = agMemRes.value.counts ?? {};
   if (usageRes.status === 'fulfilled') {
     store.usage = usageRes.value;
     if (usageRes.value?.profileStats) store.profileStats = usageRes.value.profileStats;
@@ -460,6 +463,7 @@ async function submitPrompt() {
       roleByAgent,
       sync: true,
     });
+    if (orcRes?.runId) store.activeRunId = orcRes.runId;
     if (activeGrp?.id) {
       await refreshMissionStripData(activeGrp.id);
     }
@@ -483,6 +487,7 @@ async function submitPrompt() {
     showToast(e.message);
   } finally {
     store.busy = false;
+    store.activeRunId = null;
     renderAll();
   }
 }
@@ -624,9 +629,13 @@ function wireEvents() {
     }
     if (name === 'uiLang' || name === 'project-lang') {
       try {
+        setUiLang(value);
+        applyDomTranslations();
+        renderAll();
+        if (store.activeView === 'settings') renderViewOverlay(handleCanvasSend);
         const res = await apiPost('/api/lang', { lang: value });
         if (store.state) store.state.lang = res.lang;
-        showToast(`Dil güncellendi: ${res.lang}`);
+        showToast(tr('toast.langUpdated', { lang: res.lang }));
       } catch (e) {
         showToast(e.message);
       }
@@ -662,10 +671,25 @@ function wireEvents() {
 
   document.getElementById('btn-right-toggle')?.addEventListener('click', () => {
     store.rightPanelOpen = !store.rightPanelOpen;
+    if (store.rightPanelOpen && store.rightTab === 'files') {
+      store.unreadFilesCount = 0;
+    }
     saveLayoutToggles();
     renderTopbar();
     renderRightPanel();
     if (store.rightPanelOpen) refreshFast();
+  });
+
+  document.getElementById('btn-stop')?.addEventListener('click', async () => {
+    try {
+      await apiPost('/api/orchestrate/stop', { runId: store.activeRunId });
+    } catch (e) {
+      showToast(e?.message || 'Durdurulamadı');
+    } finally {
+      store.busy = false;
+      store.activeRunId = null;
+      renderAll();
+    }
   });
 
   document.getElementById('btn-theme')?.addEventListener('click', () => {
@@ -789,11 +813,9 @@ function wireEvents() {
   });
 
   document.getElementById('btn-handoff-quick')?.addEventListener('click', () => {
-    store.rightPanelOpen = true;
-    store.rightTab = 'memory';
-    saveLayoutToggles();
-    renderTopbar();
-    renderRightPanel();
+    store.activeView = 'settings';
+    store.settingsTab = 'memory';
+    renderViewOverlay(handleCanvasSend);
     refreshMetadata();
   });
 
@@ -819,6 +841,11 @@ function wireEvents() {
 
   document.getElementById('btn-write-toggle')?.addEventListener('click', () => {
     store.allowWrite = !store.allowWrite;
+    try {
+      localStorage.setItem('masiva-allow-write', store.allowWrite ? '1' : '0');
+    } catch {
+      /* ignore storage errors */
+    }
     renderComposerState();
   });
 
@@ -1305,6 +1332,9 @@ function wireEvents() {
       if (rpTab) {
         store.rightTab = rpTab.dataset.rpTab || 'memory';
         store.rightPanelOpen = true;
+        if (store.rightTab === 'files') {
+          store.unreadFilesCount = 0;
+        }
         saveLayoutToggles();
         renderTopbar();
         renderRightPanel(rightCanvasOpts());
@@ -1491,6 +1521,13 @@ function wireEvents() {
       const quickBtn = t.closest('.quick-chip');
       if (quickBtn) {
         if (quickBtn.dataset.openRp) {
+          if (quickBtn.dataset.openRp === 'memory') {
+            store.activeView = 'settings';
+            store.settingsTab = 'memory';
+            renderViewOverlay(handleCanvasSend);
+            refreshMetadata();
+            return;
+          }
           store.rightPanelOpen = true;
           store.rightTab = quickBtn.dataset.openRp;
           saveLayoutToggles();
@@ -1771,7 +1808,6 @@ function wireEvents() {
             store.selectedAgents = nextAgents;
           }
           store.rightTab = 'sources';
-          store.rightPanelOpen = true;
           if (store.missionStripEnabled) await refreshMissionStripData(gid);
         }
         persistUiPrefs();
@@ -2038,11 +2074,74 @@ function wireEvents() {
         return;
       }
 
+      const inspectBtn = t.closest('[data-inspect-file]');
+      if (inspectBtn) {
+        const filePath = inspectBtn.dataset.inspectFile;
+        try {
+          const res = await apiGet(`/api/file?path=${encodeURIComponent(filePath)}`);
+          store.previewFile = res;
+          store.rightTab = 'canvas';
+          store.rightPanelOpen = true;
+          saveLayoutToggles();
+          renderTopbar();
+          renderRightPanel();
+        } catch (err) {
+          showToast(err?.message || 'Dosya okunamadı');
+        }
+        return;
+      }
+
+      const hideFileBtn = t.closest('[data-toggle-hide-file]');
+      if (hideFileBtn) {
+        const filePath = hideFileBtn.dataset.toggleHideFile;
+        const set = new Set(store.hiddenFiles ?? []);
+        if (set.has(filePath)) set.delete(filePath);
+        else set.add(filePath);
+        store.hiddenFiles = [...set];
+        try {
+          localStorage.setItem('masiva-hidden-files', JSON.stringify(store.hiddenFiles));
+        } catch {
+          /* ignore */
+        }
+        renderRightPanel();
+        return;
+      }
+
+      if (t.id === 'btn-toggle-hidden-files') {
+        store.showHiddenFiles = !store.showHiddenFiles;
+        renderRightPanel();
+        return;
+      }
+
+      const delFileBtn = t.closest('[data-delete-file]');
+      if (delFileBtn) {
+        const filePath = delFileBtn.dataset.deleteFile;
+        try {
+          await apiPost('/api/file/delete', { path: filePath });
+          const delSet = new Set(store.deletedFiles ?? []);
+          delSet.add(filePath);
+          store.deletedFiles = [...delSet];
+          try {
+            localStorage.setItem('masiva-deleted-files', JSON.stringify(store.deletedFiles));
+          } catch {
+            /* ignore */
+          }
+          if (store.previewFile?.path === filePath) store.previewFile = null;
+          showToast(`Dosya silindi: ${filePath}`);
+          renderRightPanel();
+        } catch (err) {
+          showToast(err?.message || 'Dosya silinemedi');
+        }
+        return;
+      }
+
       const previewBtn = t.closest('[data-preview-file]');
       if (previewBtn) {
         const filePath = previewBtn.dataset.previewFile;
         const res = await apiGet(`/api/file?path=${encodeURIComponent(filePath)}`);
         store.previewFile = res;
+        store.rightTab = 'canvas';
+        store.rightPanelOpen = true;
         renderRightPanel();
         return;
       }
@@ -2050,6 +2149,62 @@ function wireEvents() {
       if (t.id === 'btn-close-file-preview') {
         store.previewFile = null;
         renderRightPanel();
+        return;
+      }
+
+      const viewMemBtn = t.closest('[data-view-agent-memory]');
+      if (viewMemBtn) {
+        const ag = viewMemBtn.dataset.viewAgentMemory;
+        try {
+          const res = await apiGet(`/api/agent-memory?agent=${encodeURIComponent(ag)}`);
+          store.activeMemoryAgent = res.agent || ag;
+          store.activeAgentMemories = res.memories ?? [];
+          renderViewOverlay(handleCanvasSend);
+        } catch (err) {
+          showToast(err?.message || 'Ajan belleği okunamadı');
+        }
+        return;
+      }
+
+      if (t.id === 'btn-agent-mem-back') {
+        store.activeMemoryAgent = null;
+        store.activeAgentMemories = [];
+        renderViewOverlay(handleCanvasSend);
+        return;
+      }
+
+      if (t.id === 'btn-agent-mem-add') {
+        const ag = store.activeMemoryAgent;
+        const inp = document.getElementById('agent-mem-new-input');
+        const text = inp?.value?.trim() || '';
+        if (!ag || !text) return;
+        try {
+          const res = await apiPost('/api/agent-memory/add', { agent: ag, text });
+          store.activeAgentMemories = res.memories ?? [];
+          if (res.counts) store.agentMemoryCounts = res.counts;
+          if (inp) inp.value = '';
+          showToast('Belleğe kaydedildi');
+          renderViewOverlay(handleCanvasSend);
+        } catch (err) {
+          showToast(err?.message || 'Belleğe kaydedilemedi');
+        }
+        return;
+      }
+
+      const delMemBtn = t.closest('[data-del-agent-mem]');
+      if (delMemBtn) {
+        const id = delMemBtn.dataset.delAgentMem;
+        const ag = store.activeMemoryAgent;
+        if (!ag || !id) return;
+        try {
+          const res = await apiPost('/api/agent-memory/delete', { agent: ag, id });
+          store.activeAgentMemories = res.memories ?? [];
+          if (res.counts) store.agentMemoryCounts = res.counts;
+          showToast('Bellekten silindi');
+          renderViewOverlay(handleCanvasSend);
+        } catch (err) {
+          showToast(err?.message || 'Silinemedi');
+        }
         return;
       }
 
@@ -2094,9 +2249,12 @@ function wireEvents() {
 
       if (t.id === 'btn-save-lang') {
         const lang = document.getElementById('lang-select')?.dataset?.value || 'tr';
+        setUiLang(lang);
+        applyDomTranslations();
+        renderAll();
         const res = await apiPost('/api/lang', { lang });
         if (store.state) store.state.lang = res.lang;
-        showToast(`Proje dili kaydedildi: ${res.lang}`);
+        showToast(tr('toast.langUpdated', { lang: res.lang }));
         return;
       }
 
@@ -2266,40 +2424,118 @@ function init() {
       .catch(() => {});
   }, 60_000);
 
+  async function resolveUnifiedApproval(payload, legacyDecision) {
+    const item =
+      typeof payload === 'object' && payload !== null
+        ? payload
+        : { kind: 'approval', id: payload, decision: legacyDecision };
+    try {
+      if (item.kind === 'command') {
+        await apiPost('/api/command/resolve', {
+          id: Number(item.id),
+          decision: item.decision,
+        });
+        if (Array.isArray(store.state?.pendingCommands)) {
+          store.state.pendingCommands = store.state.pendingCommands.filter((c) => c.id !== item.id);
+        }
+        renderAssignApprovalBar(resolveUnifiedApproval);
+      } else {
+        await apiPost('/api/approvals/resolve', { id: item.id, decision: item.decision });
+        if (Array.isArray(store.state?.pendingApprovals)) {
+          store.state.pendingApprovals = store.state.pendingApprovals.filter((a) => a.id !== item.id);
+        }
+        await refreshApprovals();
+      }
+    } catch {
+      /* ignore resolve errors */
+    }
+  }
+
+  async function refreshApprovals() {
+    try {
+      const data = await apiGet('/api/approvals');
+      store.pendingApprovals = Array.isArray(data?.pending) ? data.pending : [];
+      if (store.state) store.state.pendingApprovals = store.pendingApprovals;
+      renderAssignApprovalBar(resolveUnifiedApproval);
+    } catch {
+      /* ignore approval polling errors */
+    }
+  }
+
+  function trackAgentFiles(eventsList, diffsList, initial = false) {
+    const viewingFiles = Boolean(store.rightPanelOpen && store.rightTab === 'files');
+    for (const ev of eventsList ?? []) {
+      if (!ev?.file || ev.file === '-') continue;
+      const key = `ev:${ev.id ?? `${ev.ts}:${ev.file}`}`;
+      if (store.seenFileKeys.has(key)) continue;
+      store.seenFileKeys.add(key);
+      if (!initial && !viewingFiles) store.unreadFilesCount += 1;
+    }
+    for (const df of diffsList ?? []) {
+      if (!df?.file || df.file === '-') continue;
+      const key = `df:${df.id ?? `${df.ts}:${df.file}`}`;
+      if (store.seenFileKeys.has(key)) continue;
+      store.seenFileKeys.add(key);
+      if (!initial && !viewingFiles) store.unreadFilesCount += 1;
+    }
+    if (viewingFiles) store.unreadFilesCount = 0;
+  }
+
   connectSse({
     onInit: (d) => {
       store.state = d.state;
       if (store.state && d.lang) store.state.lang = d.lang;
+      if (Array.isArray(store.state?.pendingApprovals)) {
+        store.pendingApprovals = store.state.pendingApprovals;
+      }
       store.events = d.events ?? [];
       store.diffs = d.diffs ?? [];
+      trackAgentFiles(store.events, store.diffs, true);
       store.liveSessions = d.liveSessions ?? [];
       store.liveTurns = d.liveTurns ?? d.turns ?? [];
       store.project = d.project || store.project;
       store.root = d.root || store.root;
       store.projects = d.projects ?? [];
       ensureActiveChatLockFromEvents();
+      setUiLang(getUiLang());
+      applyDomTranslations();
       renderAll();
+      renderAssignApprovalBar(resolveUnifiedApproval);
     },
     onEvents: (list) => {
       const ids = new Set(store.events.map((x) => x.id));
       for (const ev of list ?? []) {
         if (!ids.has(ev.id)) store.events.push(ev);
       }
+      trackAgentFiles(list, null, false);
+      if (Array.isArray(store.state?.pendingApprovals)) {
+        store.pendingApprovals = store.state.pendingApprovals;
+      }
       ensureActiveChatLockFromEvents();
+      setUiLang(getUiLang());
+      applyDomTranslations();
       renderAll();
-      void refreshApprovals();
+      renderAssignApprovalBar(resolveUnifiedApproval);
     },
     onState: (d) => {
       store.state = d.state;
       if (store.state && d.lang) store.state.lang = d.lang;
+      if (Array.isArray(store.state?.pendingApprovals)) {
+        store.pendingApprovals = store.state.pendingApprovals;
+      }
       ensureActiveChatLockFromEvents();
+      setUiLang(getUiLang());
+      applyDomTranslations();
       renderAll();
+      renderAssignApprovalBar(resolveUnifiedApproval);
     },
     onDiffs: (list) => {
       const ids = new Set(store.diffs.map((x) => x.id));
       for (const df of list ?? []) {
         if (!ids.has(df.id)) store.diffs.push(df);
       }
+      trackAgentFiles(null, list, false);
+      renderTopbar();
       renderRightPanel();
     },
     onLive: (d) => {
@@ -2326,27 +2562,7 @@ function init() {
     }
   }, 15_000);
 
-  async function resolveAssignmentApproval(id, decision) {
-    try {
-      await apiPost('/api/approvals/resolve', { id, decision });
-      await refreshApprovals();
-    } catch {
-      /* ignore resolve errors */
-    }
-  }
-
-  async function refreshApprovals() {
-    try {
-      const data = await apiGet('/api/approvals');
-      store.pendingApprovals = Array.isArray(data?.pending) ? data.pending : [];
-      renderAssignApprovalBar(resolveAssignmentApproval);
-    } catch {
-      /* ignore approval polling errors */
-    }
-  }
-
   void refreshApprovals();
-  setInterval(refreshApprovals, 2_500);
 }
 
 init();

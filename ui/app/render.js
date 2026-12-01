@@ -1,4 +1,5 @@
 import { renderCustomSelect } from './customSelect.js';
+import { t } from './i18n.js';
 import { renderLucideIcon } from './lucideIcons.js';
 import { escapeHtml, renderMarkdown } from './markdown.js';
 import { renderMissionStrip } from './missionStrip.js';
@@ -203,7 +204,7 @@ export function renderSidebar() {
             const actionBtn = isIncog
               ? `<button type="button" class="sidebar-item-del" data-del-chat="${c.id}" title="Geçici Sohbeti Sil">×</button>`
               : allChats.length > 1
-                ? `<button type="button" class="sidebar-item-del" data-archive-chat="${c.id}" title="Arşive Al">⤓</button>`
+                ? `<button type="button" class="sidebar-item-del" data-archive-chat="${c.id}" title="Arşive Al"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></button>`
                 : '';
             return `
               <div class="sidebar-item-row ${isActive ? 'active' : ''}" draggable="true" data-drag-chat="${c.id}">
@@ -302,8 +303,9 @@ export function renderTopbar() {
   const activeGrp = getActiveProjectGroup();
   const projName = document.getElementById('project-name');
   if (projName) {
-    const raw = store.project || 'Masiva Labs';
-    projName.textContent = raw.toLowerCase() === 'masivalabs' ? 'Masiva Labs' : raw;
+    const raw = String(store.project || 'Masiva Labs Open Source').trim();
+    const low = raw.toLowerCase();
+    projName.textContent = low === 'masivalabs' || low === 'synergy' ? 'Masiva Labs Open Source' : raw;
   }
 
   const grpPill = document.getElementById('project-group-pill');
@@ -315,13 +317,6 @@ export function renderTopbar() {
       grpPill.hidden = true;
       grpPill.innerHTML = '';
     }
-  }
-
-  const locks = store.state?.locks ?? [];
-  const badge = document.getElementById('locks-badge');
-  if (badge) {
-    badge.hidden = locks.length === 0;
-    badge.textContent = String(locks.length);
   }
 
   const presence = document.getElementById('mcp-presence');
@@ -366,8 +361,8 @@ export function renderTopbar() {
   const promptEl = document.getElementById('prompt-input');
   if (promptEl) {
     promptEl.placeholder = isIncog
-      ? 'Geçici sohbet (24 saat sonra silinir)...'
-      : 'Ajanlara görev ver...';
+      ? t('comp.incognitoPlaceholder')
+      : t('comp.placeholder');
   }
 
   const incogBtn = document.getElementById('btn-incognito-chat');
@@ -375,13 +370,20 @@ export function renderTopbar() {
   if (incogBtn) {
     incogBtn.classList.toggle('active', isIncog);
     incogBtn.hidden = !isIncog && hasConversationActivity;
-    if (incogLbl) incogLbl.textContent = isIncog ? 'Geçici · 24s' : 'Geçici';
+    if (incogLbl) incogLbl.textContent = isIncog ? t('comp.incognitoBtnActive') : t('top.incognito');
   }
 
   const rightToggle = document.getElementById('btn-right-toggle');
   if (rightToggle) {
     rightToggle.classList.toggle('active', Boolean(store.rightPanelOpen));
     rightToggle.setAttribute('aria-expanded', store.rightPanelOpen ? 'true' : 'false');
+  }
+
+  const filesBadge = document.getElementById('files-badge');
+  if (filesBadge) {
+    const cnt = Number(store.unreadFilesCount) || 0;
+    filesBadge.textContent = String(cnt);
+    filesBadge.hidden = cnt <= 0;
   }
 }
 
@@ -414,11 +416,10 @@ export function renderMessages() {
   }
 
   const events = store.events ?? [];
-  const pending = store.state?.pendingCommands ?? [];
   const bound = getSessionRollups().connected;
   const activeRoomWorking = (store.state?.agents ?? []).filter((a) => a.status === 'working');
   const isEmptyChat =
-    events.length === 0 && pending.length === 0 && bound.length === 0 && !store.busy && activeRoomWorking.length === 0;
+    events.length === 0 && bound.length === 0 && !store.busy && activeRoomWorking.length === 0;
   stage.dataset.empty = isEmptyChat ? 'true' : 'false';
   const rail = document.getElementById('msg-minimap-rail');
   if (isEmptyChat) {
@@ -611,7 +612,7 @@ export function renderMessages() {
       : msgTextHtml;
     const expandBtn =
       Boolean(store.conciseMode) && isLong && msgId
-        ? `<button type="button" class="msg-expand-btn" data-expand-msg="${escapeHtml(msgId)}">${isExpanded ? 'Daralt' : 'Tamamını gör'}</button>`
+        ? `<button type="button" class="msg-expand-btn" data-expand-msg="${escapeHtml(msgId)}">${escapeHtml(isExpanded ? t('msg.seeLess') : t('msg.seeMore'))}</button>`
         : '';
 
     const nid = `msg-${ev.id}`;
@@ -621,13 +622,44 @@ export function renderMessages() {
       ? `<div class="msg-action-bar">
            <button type="button" class="msg-act-btn${fb === 'like' ? ' active' : ''}" data-msg-like="${escapeHtml(msgId)}" data-msg-agent="${escapeHtml(ev.agent)}" title="Beğen">${lucideIcon('thumbsUp')}</button>
            <button type="button" class="msg-act-btn${fb === 'dislike' ? ' active' : ''}" data-msg-dislike="${escapeHtml(msgId)}" data-msg-agent="${escapeHtml(ev.agent)}" title="Beğenme">${lucideIcon('thumbsDown')}</button>
-           <button type="button" class="msg-act-btn" data-copy-encoded="${encodeURIComponent(bodyText)}" title="Kopyala">${lucideIcon('copy')}</button>
+           <button type="button" class="msg-act-btn" data-copy-encoded="${encodeURIComponent(bodyText)}" title="${escapeHtml(t('msg.copy'))}">${lucideIcon('copy')}</button>
            <button type="button" class="msg-act-btn" data-msg-branch="${escapeHtml(msgId)}" title="Yeni sohbette dallan (Branch)">${lucideIcon('branch')}</button>
          </div>`
       : '';
 
+    const isConsult =
+      (ev.to_agent && ev.to_agent !== 'human') ||
+      /^\[(Master Danışma|İstişare Tur|Master Plan)/i.test(ev.text || '');
+
+    const createdFiles = [];
+    if (ev.action === 'CREATED' && ev.file && ev.file !== '-') {
+      createdFiles.push(ev.file);
+    } else if (ev.type !== 'status') {
+      for (const cev of events) {
+        if (
+          cev.type === 'status' &&
+          cev.action === 'CREATED' &&
+          cev.file &&
+          cev.file !== '-' &&
+          cev.agent === ev.agent &&
+          Math.abs((Number(cev.ts) || 0) - (Number(ev.ts) || 0)) <= 15_000 &&
+          !createdFiles.includes(cev.file)
+        ) {
+          createdFiles.push(cev.file);
+        }
+      }
+    }
+    const createdFilesHtml = createdFiles.length
+      ? `<div class="msg-created-files">${createdFiles
+          .map((fp) => {
+            const sn = String(fp).replace(/\\/g, '/').split('/').pop() || fp;
+            return `<button type="button" class="msg-created-file-link mono-text" data-inspect-file="${escapeHtml(fp)}" title="${escapeHtml(fp)}">📄 ${escapeHtml(sn)}</button>`;
+          })
+          .join('')}</div>`
+      : '';
+
     html.push(`
-      <article class="msg-agent${enterCls}" data-msg-node="${nid}">
+      <article class="msg-agent${isConsult ? ' msg-consult-thread' : ''}${enterCls}" data-msg-node="${nid}">
         <img class="msg-avatar" src="${agentIconPath(ev.agent)}" alt="${escapeHtml(ev.agent)}" />
         <div class="msg-body">
           <div class="msg-head">
@@ -638,26 +670,11 @@ export function renderMessages() {
           </div>
           ${imgHtml}
           ${bodyBlock}
+          ${createdFilesHtml}
           ${expandBtn}
           ${actionsBar}
         </div>
       </article>
-    `);
-  }
-
-  for (const cmd of pending) {
-    html.push(`
-      <div class="cmd-approval-card">
-        <div>
-          <div style="font-size:12px;color:var(--warn);font-weight:600">Komut Onayı Bekleniyor (#${cmd.id})</div>
-          <div style="font-size:13px">${escapeHtml(cmd.from_agent)} → ${escapeHtml(cmd.to_agent)}: <code>${escapeHtml(cmd.command)}</code></div>
-        </div>
-        <div style="display:flex;gap:6px">
-          <button type="button" class="btn btn-primary" data-cmd-id="${cmd.id}" data-cmd-dec="allow">İzin Ver</button>
-          <button type="button" class="btn" data-cmd-id="${cmd.id}" data-cmd-dec="always">Hep</button>
-          <button type="button" class="btn" data-cmd-id="${cmd.id}" data-cmd-dec="deny">Reddet</button>
-        </div>
-      </div>
     `);
   }
 
@@ -686,16 +703,30 @@ export function renderMessages() {
       }
     }
   }
+  const AGENT_BRAND_COLORS = {
+    claude: '#d97757',
+    'claude-code': '#d97757',
+    codex: '#10a37f',
+    openai: '#10a37f',
+    gemini: '#4285f4',
+    antigravity: '#a855f7',
+    cursor: '#38bdf8',
+    deepseek: '#4d6bfe',
+    grok: '#94a3b8',
+    ollama: '#f59e0b',
+    perplexity: '#20b2aa',
+  };
   for (const [ag, doingText] of workingBubbles.entries()) {
+    const brandColor = AGENT_BRAND_COLORS[String(ag || '').toLowerCase()] || 'var(--accent)';
     html.push(`
-      <article class="msg-agent msg-working-live" aria-live="polite">
+      <article class="msg-agent msg-working-live" style="--agent-brand:${brandColor}" aria-live="polite">
         <img class="msg-avatar" src="${agentIconPath(ag)}" alt="${escapeHtml(ag)}" />
         <div class="msg-body">
           <div class="msg-head">
             <span class="msg-author">${escapeHtml(agentDisplay(ag))}</span>
             <span class="msg-working-status">
+              <span class="working-dots" aria-hidden="true"><span></span><span></span><span></span></span>
               <span>${escapeHtml(String(doingText).slice(0, 120))}</span>
-              <span class="working-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
             </span>
           </div>
         </div>
@@ -887,12 +918,16 @@ export function renderComposerState() {
         subSlot.innerHTML = '';
       } else {
         subSlot.hidden = false;
+        const subOpts = TASK_SUBMODES.map((s) => ({
+          value: s.value,
+          label: t(`comp.submode.${s.value}`) || s.label,
+        }));
         subSlot.innerHTML = renderCustomSelect({
           id: 'task-submode-select',
           name: 'taskSubMode',
           value: store.taskSubMode || 'orchestration',
-          options: TASK_SUBMODES,
-          placeholder: 'Görev Modu',
+          options: subOpts,
+          placeholder: t('comp.taskModePlaceholder'),
           up: true,
           compact: true,
         });
@@ -926,7 +961,7 @@ export function renderComposerState() {
         .map((id) => store.catalog.find((c) => c.agent === id))
         .filter(Boolean);
       if (!selected.length) {
-        trigContent.innerHTML = `<span>Ajan Seç</span>`;
+        trigContent.innerHTML = `<span>${escapeHtml(t('comp.selectAgent'))}</span>`;
       } else if (selected.length === 1) {
         const a = selected[0];
         const sub = a.selectedModel || a.defaultModel || '';
@@ -938,7 +973,7 @@ export function renderComposerState() {
         trigContent.innerHTML = `<span class="trigger-avatars"><img src="${agentIconPath(a.agent)}" alt=""/></span><span>${escapeHtml(detail)}</span>`;
       } else {
         const imgs = selected.map((a) => `<img src="${agentIconPath(a.agent)}" alt=""/>`).join('');
-        trigContent.innerHTML = `<span class="trigger-avatars">${imgs}</span><span>${selected.length} Ajan Seçili</span>`;
+        trigContent.innerHTML = `<span class="trigger-avatars">${imgs}</span><span>${escapeHtml(t('comp.agentsSelected', { n: selected.length }))}</span>`;
       }
     }
   }
@@ -947,33 +982,40 @@ export function renderComposerState() {
   if (modeLabel) {
     if (store.topMode === 'task') {
       const subObj = TASK_SUBMODES.find((s) => s.value === store.taskSubMode);
-      const subLabel = subObj?.label || MODE_LABELS[store.taskSubMode] || store.taskSubMode;
-      modeLabel.textContent = `Task · ${subLabel}`;
+      const subLabel = t(`comp.submode.${store.taskSubMode}`) || subObj?.label || MODE_LABELS[store.taskSubMode] || store.taskSubMode;
+      modeLabel.textContent = `${t('top.task')} · ${subLabel}`;
     } else {
-      modeLabel.textContent = 'Direct';
+      modeLabel.textContent = t('top.direct');
     }
   }
 
   const statusText = document.getElementById('meta-status-text');
   const sendBtn = document.getElementById('btn-send');
-  if (sendBtn) sendBtn.disabled = Boolean(store.busy);
+  const stopBtn = document.getElementById('btn-stop');
+  if (sendBtn) {
+    sendBtn.disabled = Boolean(store.busy);
+    sendBtn.hidden = Boolean(store.busy);
+  }
+  if (stopBtn) {
+    stopBtn.hidden = !store.busy;
+  }
   if (statusText) {
     if (store.busy) {
-      statusText.textContent = 'Ajanlar çalışıyor...';
+      statusText.textContent = t('comp.statusWorking');
     } else if (store.topMode === 'task') {
       if (store.taskSubMode === 'orchestration') {
-        statusText.textContent = 'Master ajan diğer ajanları yönetir ve görev dağıtır';
+        statusText.textContent = t('comp.statusOrchestration');
       } else if (store.taskSubMode === 'debate') {
-        statusText.textContent = 'En az 2 çalıştırılabilir ajan önerilir (2 tur + sentez)';
+        statusText.textContent = t('comp.statusDebate');
       } else if (store.taskSubMode === 'code_review') {
-        statusText.textContent = '1. ajan kodlar, 2. ajan diff üzerinden denetler';
+        statusText.textContent = t('comp.statusCodeReview');
       } else {
-        statusText.textContent = 'Seçili ajanlar çıktıyı sırayla devralır';
+        statusText.textContent = t('comp.statusRelay');
       }
     } else {
       statusText.textContent = runnableAgents().length
-        ? 'Yalnızca aktif mesajlaşılabilir ajanlar listelenir'
-        : 'Başlamak için Agents menüsünden bir CLI veya API bağla';
+        ? t('comp.statusDirectReady')
+        : t('comp.statusDirectSetup');
     }
   }
 }
@@ -1081,6 +1123,10 @@ export function renderPopovers() {
         <span>Master: ${escapeHtml(agentDisplay(activeProjGrp.masterAgent || 'master'))}</span>
       </div>
       <div class="project-task-list">${taskRows}</div>
+      <div class="row-between" style="padding:8px 4px 2px;border-top:1px solid var(--border);margin-top:8px">
+        <span style="font-size:11.5px;color:var(--text-muted)">Ekip & Model Tercihleri</span>
+        <button type="button" class="sub-chip" data-view="agents">Ekip & Model Ayarları →</button>
+      </div>
     `;
     return;
   }
@@ -1210,38 +1256,84 @@ export function renderAll() {
 export function renderAssignApprovalBar(onResolve) {
   const bar = document.getElementById('assign-approval-bar');
   if (!bar) return;
-  const list = Array.isArray(store.pendingApprovals) ? store.pendingApprovals : [];
-  const item = list.find((a) => a.category === 'agent_assign') || list[0];
-  if (!item) {
+  const rawApprovals = Array.isArray(store.state?.pendingApprovals)
+    ? store.state.pendingApprovals
+    : Array.isArray(store.pendingApprovals)
+      ? store.pendingApprovals
+      : [];
+  const approvals = rawApprovals.filter((a) => !a.status || a.status === 'pending');
+  const approvalItem = approvals.find((a) => a.category === 'agent_assign') || approvals[0];
+
+  const commands = Array.isArray(store.state?.pendingCommands) ? store.state.pendingCommands : [];
+  const cmdItem = !approvalItem ? commands[0] : null;
+
+  if (!approvalItem && !cmdItem) {
     bar.hidden = true;
     bar.innerHTML = '';
     return;
   }
+
   bar.hidden = false;
-  const text = item.description.includes('do you accept')
-    ? item.description
-    : `${item.description}, do you accept?`;
   bar.innerHTML = '';
 
   const msgEl = document.createElement('div');
   msgEl.className = 'assign-approval-text';
-  msgEl.textContent = text;
 
   const actions = document.createElement('div');
   actions.className = 'assign-approval-actions';
 
-  const allowBtn = document.createElement('button');
-  allowBtn.type = 'button';
-  allowBtn.className = 'assign-btn-allow';
-  allowBtn.textContent = 'Allow';
-  allowBtn.addEventListener('click', () => onResolve?.(item.id, 'approve'));
+  if (approvalItem) {
+    const desc = String(approvalItem.description || 'Onay bekleniyor');
+    const text = desc.includes('do you accept') ? desc : `${desc}, do you accept?`;
+    msgEl.textContent = text;
 
-  const denyBtn = document.createElement('button');
-  denyBtn.type = 'button';
-  denyBtn.className = 'assign-btn-deny';
-  denyBtn.textContent = "Don't Allow";
-  denyBtn.addEventListener('click', () => onResolve?.(item.id, 'deny'));
+    const allowBtn = document.createElement('button');
+    allowBtn.type = 'button';
+    allowBtn.className = 'assign-btn-allow';
+    allowBtn.textContent = 'Allow';
+    allowBtn.addEventListener('click', () =>
+      onResolve?.({ kind: 'approval', id: approvalItem.id, decision: 'approve' }),
+    );
 
-  actions.append(allowBtn, denyBtn);
+    const denyBtn = document.createElement('button');
+    denyBtn.type = 'button';
+    denyBtn.className = 'assign-btn-deny';
+    denyBtn.textContent = "Don't Allow";
+    denyBtn.addEventListener('click', () =>
+      onResolve?.({ kind: 'approval', id: approvalItem.id, decision: 'deny' }),
+    );
+
+    actions.append(allowBtn, denyBtn);
+  } else if (cmdItem) {
+    const route = `${cmdItem.from_agent || 'agent'} → ${cmdItem.to_agent || 'system'}`;
+    msgEl.innerHTML = `<span style="color:var(--warn);font-weight:600;margin-right:6px">Komut Onayı (#${escapeHtml(String(cmdItem.id))}):</span><span>${escapeHtml(route)}: </span><code>${escapeHtml(String(cmdItem.command || ''))}</code>`;
+
+    const allowBtn = document.createElement('button');
+    allowBtn.type = 'button';
+    allowBtn.className = 'assign-btn-allow';
+    allowBtn.textContent = 'Allow';
+    allowBtn.addEventListener('click', () =>
+      onResolve?.({ kind: 'command', id: cmdItem.id, decision: 'allow' }),
+    );
+
+    const alwaysBtn = document.createElement('button');
+    alwaysBtn.type = 'button';
+    alwaysBtn.className = 'assign-btn-allow';
+    alwaysBtn.textContent = 'Always';
+    alwaysBtn.addEventListener('click', () =>
+      onResolve?.({ kind: 'command', id: cmdItem.id, decision: 'always' }),
+    );
+
+    const denyBtn = document.createElement('button');
+    denyBtn.type = 'button';
+    denyBtn.className = 'assign-btn-deny';
+    denyBtn.textContent = 'Deny';
+    denyBtn.addEventListener('click', () =>
+      onResolve?.({ kind: 'command', id: cmdItem.id, decision: 'deny' }),
+    );
+
+    actions.append(allowBtn, alwaysBtn, denyBtn);
+  }
+
   bar.append(msgEl, actions);
 }

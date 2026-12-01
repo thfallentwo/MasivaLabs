@@ -60,13 +60,18 @@ html[data-theme="dark"] {
     radial-gradient(62% 44% at 22% 98%, rgba(12, 86, 128, 0.44), transparent 72%),
     radial-gradient(56% 46% at 78% 94%, rgba(28, 76, 148, 0.48), transparent 72%),
     radial-gradient(48% 34% at 52% 100%, rgba(56, 152, 255, 0.22), transparent 76%);
-  --dot-color: rgba(145, 192, 255, 0.15);
-  --dot-mask: radial-gradient(ellipse 84% 58% at 52% 92%, #000 12%, transparent 76%);
+  --aurora-task:
+    radial-gradient(68% 54% at 18% 82%, rgba(11, 36, 68, 0.72), transparent 72%),
+    radial-gradient(62% 52% at 82% 24%, rgba(18, 42, 84, 0.62), transparent 72%),
+    radial-gradient(56% 46% at 50% 98%, rgba(15, 58, 102, 0.54), transparent 76%);
   --halo: radial-gradient(ellipse 68% 58% at 50% 50%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%);
+  --glass-outline-bg: linear-gradient(135deg, rgba(160, 178, 210, 0.14), rgba(75, 92, 125, 0.06) 52%, rgba(160, 178, 210, 0.12));
+  --glass-outline-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22), inset 0 -1px 1px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  --glass-outline-shadow-focus: inset 0 1.5px 2px rgba(255, 255, 255, 0.32), inset 0 -1.5px 2px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.24), 0 12px 36px rgba(0, 0, 0, 0.48);
 }
 
 html[data-theme="light"] {
-  --bg: #fbfcfe;
+  --bg: #ffffff;
   --sidebar-bg: rgba(250, 252, 255, 0.82);
   --surface: rgba(255, 255, 255, 0.92);
   --surface-solid: #ffffff;
@@ -95,11 +100,17 @@ html[data-theme="light"] {
   --human-bubble: #eef3fb;
   --code-bg: #f4f7fb;
   --aurora:
-    radial-gradient(62% 52% at 50% 54%, rgba(125, 194, 255, 0.26), transparent 72%),
-    radial-gradient(46% 40% at 32% 62%, rgba(165, 212, 255, 0.18), transparent 72%);
-  --dot-color: rgba(37, 99, 235, 0.065);
-  --dot-mask: radial-gradient(ellipse 78% 58% at 50% 60%, #000 8%, transparent 74%);
+    radial-gradient(56% 48% at 22% 68%, rgba(188, 206, 245, 0.44), transparent 72%),
+    radial-gradient(52% 46% at 76% 28%, rgba(198, 214, 248, 0.38), transparent 72%),
+    radial-gradient(48% 42% at 54% 88%, rgba(175, 196, 240, 0.32), transparent 74%);
+  --aurora-task:
+    radial-gradient(60% 54% at 20% 72%, rgba(132, 158, 224, 0.56), transparent 72%),
+    radial-gradient(56% 52% at 78% 26%, rgba(146, 170, 232, 0.5), transparent 72%),
+    radial-gradient(54% 48% at 50% 94%, rgba(114, 142, 212, 0.42), transparent 76%);
   --halo: radial-gradient(ellipse 72% 66% at 50% 50%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 74%);
+  --glass-outline-bg: linear-gradient(135deg, rgba(215, 226, 245, 0.58), rgba(255, 255, 255, 0.28) 52%, rgba(200, 215, 240, 0.48));
+  --glass-outline-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.92), inset 0 -1px 1px rgba(140, 160, 195, 0.24), 0 0 0 1px rgba(155, 174, 208, 0.35), 0 10px 28px rgba(130, 150, 190, 0.14);
+  --glass-outline-shadow-focus: inset 0 1.5px 2px rgba(255, 255, 255, 0.96), inset 0 -1.5px 2px rgba(125, 148, 188, 0.32), 0 0 0 1px rgba(135, 158, 200, 0.5), 0 14px 36px rgba(115, 140, 185, 0.2);
 }
 
 html[data-theme="midnight"] {
@@ -135,9 +146,14 @@ html[data-theme="midnight"] {
     radial-gradient(62% 46% at 20% 98%, rgba(49, 46, 129, 0.56), transparent 72%),
     radial-gradient(56% 48% at 80% 92%, rgba(91, 33, 182, 0.44), transparent 72%),
     radial-gradient(50% 36% at 50% 100%, rgba(59, 130, 246, 0.28), transparent 76%);
-  --dot-color: rgba(148, 179, 255, 0.16);
-  --dot-mask: radial-gradient(ellipse 84% 58% at 52% 92%, #000 12%, transparent 76%);
+  --aurora-task:
+    radial-gradient(68% 54% at 18% 82%, rgba(28, 26, 86, 0.78), transparent 72%),
+    radial-gradient(62% 52% at 82% 24%, rgba(52, 22, 108, 0.66), transparent 72%),
+    radial-gradient(56% 46% at 50% 98%, rgba(30, 58, 120, 0.56), transparent 76%);
   --halo: radial-gradient(ellipse 68% 58% at 50% 50%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%);
+  --glass-outline-bg: linear-gradient(135deg, rgba(148, 179, 255, 0.16), rgba(35, 48, 92, 0.08) 52%, rgba(148, 179, 255, 0.13));
+  --glass-outline-shadow: inset 0 1px 1px rgba(205, 220, 255, 0.24), inset 0 -1px 1px rgba(2, 5, 16, 0.45), 0 0 0 1px rgba(148, 179, 255, 0.18);
+  --glass-outline-shadow-focus: inset 0 1.5px 2px rgba(205, 220, 255, 0.34), inset 0 -1.5px 2px rgba(2, 5, 16, 0.55), 0 0 0 1px rgba(148, 179, 255, 0.3), 0 12px 36px rgba(4, 7, 18, 0.58);
 }
 
 html[data-theme="forest"] {
@@ -173,9 +189,14 @@ html[data-theme="forest"] {
     radial-gradient(62% 46% at 22% 98%, rgba(6, 95, 70, 0.52), transparent 72%),
     radial-gradient(56% 46% at 78% 94%, rgba(15, 118, 110, 0.44), transparent 72%),
     radial-gradient(48% 34% at 52% 100%, rgba(16, 185, 129, 0.24), transparent 76%);
-  --dot-color: rgba(110, 231, 183, 0.15);
-  --dot-mask: radial-gradient(ellipse 84% 58% at 52% 92%, #000 12%, transparent 76%);
+  --aurora-task:
+    radial-gradient(68% 54% at 18% 82%, rgba(5, 62, 46, 0.78), transparent 72%),
+    radial-gradient(62% 52% at 82% 24%, rgba(10, 74, 68, 0.66), transparent 72%),
+    radial-gradient(56% 46% at 50% 98%, rgba(8, 86, 62, 0.54), transparent 76%);
   --halo: radial-gradient(ellipse 68% 58% at 50% 50%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%);
+  --glass-outline-bg: linear-gradient(135deg, rgba(110, 231, 183, 0.14), rgba(16, 48, 36, 0.08) 52%, rgba(110, 231, 183, 0.11));
+  --glass-outline-shadow: inset 0 1px 1px rgba(185, 248, 222, 0.22), inset 0 -1px 1px rgba(0, 10, 6, 0.45), 0 0 0 1px rgba(110, 231, 183, 0.16);
+  --glass-outline-shadow-focus: inset 0 1.5px 2px rgba(185, 248, 222, 0.32), inset 0 -1.5px 2px rgba(0, 10, 6, 0.55), 0 0 0 1px rgba(110, 231, 183, 0.28), 0 12px 36px rgba(0, 10, 6, 0.58);
 }
 
 html[data-theme="nord"] {
@@ -211,9 +232,14 @@ html[data-theme="nord"] {
     radial-gradient(62% 46% at 24% 98%, rgba(94, 129, 172, 0.42), transparent 72%),
     radial-gradient(56% 46% at 76% 94%, rgba(136, 192, 208, 0.34), transparent 72%),
     radial-gradient(48% 34% at 50% 100%, rgba(143, 188, 187, 0.22), transparent 76%);
-  --dot-color: rgba(136, 192, 208, 0.15);
-  --dot-mask: radial-gradient(ellipse 84% 58% at 52% 92%, #000 12%, transparent 76%);
+  --aurora-task:
+    radial-gradient(68% 54% at 18% 82%, rgba(56, 82, 118, 0.72), transparent 72%),
+    radial-gradient(62% 52% at 82% 24%, rgba(68, 102, 126, 0.6), transparent 72%),
+    radial-gradient(56% 46% at 50% 98%, rgba(74, 112, 132, 0.5), transparent 76%);
   --halo: radial-gradient(ellipse 68% 58% at 50% 50%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%);
+  --glass-outline-bg: linear-gradient(135deg, rgba(216, 222, 233, 0.16), rgba(46, 56, 76, 0.08) 52%, rgba(216, 222, 233, 0.12));
+  --glass-outline-shadow: inset 0 1px 1px rgba(236, 239, 244, 0.24), inset 0 -1px 1px rgba(10, 14, 22, 0.42), 0 0 0 1px rgba(216, 222, 233, 0.18);
+  --glass-outline-shadow-focus: inset 0 1.5px 2px rgba(236, 239, 244, 0.34), inset 0 -1.5px 2px rgba(10, 14, 22, 0.52), 0 0 0 1px rgba(216, 222, 233, 0.3), 0 12px 36px rgba(10, 14, 22, 0.5);
 }
 
 html[data-theme="obsidian"] {
@@ -248,9 +274,14 @@ html[data-theme="obsidian"] {
   --aurora:
     radial-gradient(58% 42% at 50% 100%, rgba(148, 184, 255, 0.14), transparent 72%),
     radial-gradient(46% 36% at 24% 98%, rgba(203, 213, 225, 0.08), transparent 74%);
-  --dot-color: rgba(203, 213, 225, 0.1);
-  --dot-mask: radial-gradient(ellipse 80% 54% at 50% 94%, #000 10%, transparent 74%);
+  --aurora-task:
+    radial-gradient(68% 54% at 18% 82%, rgba(42, 50, 72, 0.52), transparent 72%),
+    radial-gradient(62% 52% at 82% 24%, rgba(34, 40, 58, 0.46), transparent 72%),
+    radial-gradient(56% 46% at 50% 98%, rgba(56, 68, 96, 0.38), transparent 76%);
   --halo: radial-gradient(ellipse 66% 54% at 50% 50%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 72%);
+  --glass-outline-bg: linear-gradient(135deg, rgba(226, 232, 240, 0.14), rgba(24, 28, 38, 0.08) 52%, rgba(226, 232, 240, 0.11));
+  --glass-outline-shadow: inset 0 1px 1px rgba(245, 247, 250, 0.22), inset 0 -1px 1px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.15);
+  --glass-outline-shadow-focus: inset 0 1.5px 2px rgba(245, 247, 250, 0.32), inset 0 -1.5px 2px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.26), 0 12px 36px rgba(0, 0, 0, 0.75);
 }
 
 /* ---------- 5 Accent Presets (All Themes + Light Overrides) ---------- */
@@ -499,18 +530,9 @@ a {
   position: absolute;
   inset: -10%;
   background: var(--aurora);
+  filter: blur(42px);
+  opacity: 0;
   transition: background 0.55s var(--ease), opacity 0.45s var(--ease), filter 0.65s var(--ease), transform 0.65s var(--ease);
-}
-
-.ambient-dots {
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
-  background-size: 18px 18px;
-  mask-image: var(--dot-mask);
-  -webkit-mask-image: var(--dot-mask);
-  opacity: 0.78;
-  transition: opacity 0.45s var(--ease);
 }
 
 /* ---------- Scrollbars ---------- */

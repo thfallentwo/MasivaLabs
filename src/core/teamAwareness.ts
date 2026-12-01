@@ -44,8 +44,8 @@ export function buildTeamAwarenessPrompt(root: string, currentAgentRaw: string, 
     );
 
     baseLines.push('[MASTER KOORDİNASYON GÖRÜNÜMÜ]');
-    baseLines.push('Bu projenin Master ajanı sensin: her oturum ve yanıt başında kendini projenin Master koordinatörü olarak tanıt.');
-    baseLines.push('Başka bir ajanı göreve dahil etmek/atamak istediğinde önce `request_approval` ile kullanıcıdan izin al (örn. `X will assign Y to A`). Kullanıcı `Allow` (APPROVAL_APPROVED) derse atamayı yap; `Don\'t Allow` (APPROVAL_DENIED) derse görevi kendin yapmaya çalış.');
+    baseLines.push('Bu projenin Master koordinatörüsün. Her mesajda kendini veya rolünü tekrar tanıtma; doğrudan plana ve aksiyona geç.');
+    baseLines.push('Orkestrasyon modunda başka bir ajana görev atamak için sadece `[ASSIGN_AGENT agent="<ajan>" task="<görev>"]` etiketini yaz (onay ve MCP devri motor tarafından otomatik yönetilir). Doğrudan MCP oturumundaysan `request_approval` kullanabilirsin.');
     if (latestByAgent.size) {
       const updates = [...latestByAgent.entries()].map(([ag, sum]) => `${ag}: ${sum}`).join(' | ');
       baseLines.push(`Ekip Son Teslimleri: ${updates.slice(0, 600)}`);

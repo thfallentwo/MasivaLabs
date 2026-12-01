@@ -77,6 +77,13 @@ import {
 } from '../core/customization';
 import { clearGitHubAuth, commitAndPush, createGitCheckpoint, getGitStatus, saveGitHubAuth, setGitRemote } from '../core/git';
 import { openAgentTarget } from '../core/launcher';
+import {
+  addAgentMemory,
+  agentMemoryCounts,
+  deleteAgentMemory,
+  extractSaveMemoryTags,
+  listAgentMemories,
+} from '../core/agentMemory';
 import { LiveObserver } from '../core/liveObserver';
 import { dbPath, normalizeFile } from '../core/paths';
 import { perplexityKeyStatus, queryPerplexityApi, readPerplexityKey, savePerplexityKey } from '../core/perplexity';
@@ -144,6 +151,9 @@ const LARGE_BODY_ROUTES = new Set([
   '/api/project/create',
   '/api/projects/missions',
   '/api/file/save',
+  '/api/file/delete',
+  '/api/agent-memory/add',
+  '/api/agent-memory/delete',
   '/api/orchestrate',
   '/api/constitution/vision',
 ]);
@@ -274,8 +284,6 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
 
   const token = crypto.randomBytes(16).toString('hex');
   const indexTpl = fs.readFileSync(path.join(opts.uiDir, 'index.html'), 'utf8');
-  const simpleHtmlPath = path.join(opts.uiDir, 'simple.html');
-  const simpleTpl = fs.existsSync(simpleHtmlPath) ? fs.readFileSync(simpleHtmlPath, 'utf8') : null;
   const clients = new Set<Client>();
   const waitHub = new WaitHub();
   let port = 0;
@@ -293,6 +301,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     string,
     { agent: string; sessionId?: string; connectedAt: string; lastSeen: number; transport: 'http-mcp' }
   >();
+  const activeOrchestrations = new Map<string, { ctrl: AbortController; agents: string[] }>();
 
   const listMcpConnections = () => {
     const now = Date.now();
@@ -319,7 +328,8 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
     const all = readProjects(projFilePath, activeSvc.root, stripTempProjects);
     const hit = all.find((p) => samePath(p.dir, activeSvc.root));
     const rawName = hit?.name || path.basename(activeSvc.root);
-    const displayName = rawName.toLowerCase() === 'masivalabs' ? 'Masiva Labs Open Source' : rawName;
+    const lowName = rawName.toLowerCase();
+    const displayName = lowName === 'masivalabs' || lowName === 'synergy' ? 'Masiva Labs Open Source' : rawName;
     return hit ? { ...hit, name: displayName } : { name: displayName, dir: activeSvc.root, emoji: '🚀', color: '#ff8a3d' };
   };
 
@@ -548,10 +558,6 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(indexTpl.replace('__MASIVALABS_TOKEN__', token));
     }
-    if ((p === '/simple' || p === '/today') && simpleTpl) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return void res.end(simpleTpl.replace('__MASIVALABS_TOKEN__', token));
-    }
     if (tryServeStaticAsset(p, res, opts.uiDir, activeSvc.root)) return;
     if (p === '/api/health') {
       return json(res, 200, {
@@ -674,6 +680,16 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         handoffBrief: buildHandoffBrief(activeSvc),
       });
     }
+    if (p === '/api/agent-memory') {
+      const ag = url.searchParams.get('agent')?.trim();
+      if (ag) {
+        return json(res, 200, { agent: normalizeAgent(ag), memories: listAgentMemories(activeSvc.root, ag) });
+      }
+      return json(res, 200, {
+        counts: agentMemoryCounts(activeSvc.root),
+        memories: listAgentMemories(activeSvc.root),
+      });
+    }
     if (p === '/api/ollama/status') return json(res, 200, await getOllamaRecommendation());
     if (p === '/api/mcp/external') return json(res, 200, { servers: listExternalMcpServers(activeSvc.root) });
     if (p === '/api/mcp/setup') {
@@ -712,7 +728,13 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
       const rel = normalizeFile(activeSvc.root, url.searchParams.get('path') ?? '');
       const abs = path.join(activeSvc.root, rel);
       if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return json(res, 404, { error: 'file not found' });
-      return json(res, 200, { path: rel, content: fs.readFileSync(abs, 'utf8').slice(0, 200_000) });
+      const content = fs.readFileSync(abs, 'utf8').slice(0, 200_000);
+      if (url.searchParams.get('raw') === '1') {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(content);
+        return;
+      }
+      return json(res, 200, { path: rel, content });
     }
     if (p === '/api/diff') return json(res, 200, { diffs: activeSvc.diffsForFile(url.searchParams.get('file') ?? '', 5) });
     json(res, 404, { error: 'not found' });
@@ -833,13 +855,25 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
           }
           const r = sched.result;
           if (!r) return;
-          deliver(
-            r.ok
-              ? r.reply ?? null
-              : r.error
-                ? `[${r.transport === 'cli' ? 'CLI Hatası' : 'Ajan Hatası'}] ${r.error}`
-                : null,
-          );
+          let finalText = r.ok ? r.reply ?? null : r.error ? `[${r.transport === 'cli' ? 'CLI Hatası' : 'Ajan Hatası'}] ${r.error}` : null;
+          if (r.ok && finalText) {
+            const { cleaned, memories } = extractSaveMemoryTags(finalText);
+            if (memories.length) {
+              activeSvc.setAgentActivity(target, 'working', 'Updating memory');
+              scheduleTick();
+              for (const m of memories) {
+                try {
+                  addAgentMemory(activeSvc.root, target, m, 'agent');
+                } catch {
+                  /* ignore */
+                }
+              }
+              activeSvc.setAgentActivity(target, 'idle');
+              scheduleTick();
+              finalText = cleaned || finalText;
+            }
+          }
+          deliver(finalText);
         })
         .catch(() => {});
     }
@@ -868,6 +902,42 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
       fs.writeFileSync(abs, String(body.content ?? ''), 'utf8');
       return json(res, 200, { ok: true, path: rel });
     }
+    if (p === '/api/file/delete') {
+      const rel = normalizeFile(activeSvc.root, String(body.path ?? ''));
+      const abs = path.join(activeSvc.root, rel);
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+        return json(res, 404, { error: 'file not found' });
+      }
+      fs.unlinkSync(abs);
+      scheduleTick();
+      return json(res, 200, { ok: true, deleted: rel });
+    }
+    if (p === '/api/agent-memory/add') {
+      const ag = String(body.agent ?? '').trim();
+      const txt = String(body.text ?? '').trim();
+      if (!ag || !txt) return json(res, 400, { error: 'agent and text are required' });
+      const entry = addAgentMemory(activeSvc.root, ag, txt, 'user');
+      scheduleTick();
+      return json(res, 200, {
+        ok: true,
+        entry,
+        memories: listAgentMemories(activeSvc.root, ag),
+        counts: agentMemoryCounts(activeSvc.root),
+      });
+    }
+    if (p === '/api/agent-memory/delete') {
+      const ag = String(body.agent ?? '').trim();
+      const id = String(body.id ?? '').trim();
+      if (!id) return json(res, 400, { error: 'id is required' });
+      const deleted = deleteAgentMemory(activeSvc.root, ag, id);
+      scheduleTick();
+      return json(res, 200, {
+        ok: true,
+        deleted,
+        memories: listAgentMemories(activeSvc.root, ag),
+        counts: agentMemoryCounts(activeSvc.root),
+      });
+    }
     if (p === '/api/message') {
       const text = String(body.text ?? '');
       const cpMatch = /^\/checkpoint(?:\s+(.*))?$/i.exec(text.trim());
@@ -879,7 +949,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
           `[CHECKPOINT] ${cp.shortHash} (${cp.branch}) — ${cp.message} | Geri dönüş: ${cp.rollbackCmd} (otomatik push yok)`,
         );
         scheduleTick();
-        return json(res, 200, { ok: true, id: noticeRes.id, checkpoint: cp });
+        return json(res, 200, { ok: true, id: noticeRes, checkpoint: cp });
       }
       const imageUrl = body.image ? String(body.image) : null;
       const sent = activeSvc.humanSend(text, imageUrl);
@@ -1400,7 +1470,7 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         `[CHECKPOINT] ${cp.shortHash} (${cp.branch}) — ${cp.message} | Geri dönüş: ${cp.rollbackCmd} (otomatik push yok)`,
       );
       scheduleTick();
-      return json(res, 200, { ok: true, id: noticeRes.id, checkpoint: cp });
+      return json(res, 200, { ok: true, id: noticeRes, checkpoint: cp });
     }
     if (p === '/api/constitution/vision') {
       saveVision(activeSvc.root, String(body.content ?? ''));
@@ -1517,24 +1587,37 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
             ) as Record<string, string>)
           : undefined;
 
+      const runId = `orc-${crypto.randomUUID().slice(0, 8)}`;
+      const ctrl = new AbortController();
+      const normalizedAgents = [...new Set(agents.map((a) => normalizeAgent(a)).filter((a) => a && a !== 'human' && a !== 'all'))];
+      activeOrchestrations.set(runId, { ctrl, agents: normalizedAgents });
+
       if (Boolean(body.sync)) {
-        const result = await runOrchestration(activeSvc, {
-          mode,
-          prompt,
-          agents,
-          allowWrite,
-          mcpTarget,
-          extraContext,
-          designMode,
-          images,
-          missionId,
-          roleByAgent,
-          onProgress: scheduleTick,
-        });
-        scheduleTick();
-        return json(res, 200, result);
+        try {
+          const result = await runOrchestration(activeSvc, {
+            runId,
+            signal: ctrl.signal,
+            mode,
+            prompt,
+            agents,
+            allowWrite,
+            mcpTarget,
+            extraContext,
+            designMode,
+            images,
+            missionId,
+            roleByAgent,
+            onProgress: scheduleTick,
+          });
+          scheduleTick();
+          return json(res, 200, { ...result, runId: result.runId || runId });
+        } finally {
+          activeOrchestrations.delete(runId);
+        }
       }
       runOrchestration(activeSvc, {
+        runId,
+        signal: ctrl.signal,
         mode,
         prompt,
         agents,
@@ -1547,9 +1630,32 @@ export async function startUiServer(svc: MasivaLabs, opts: UiOptions): Promise<U
         roleByAgent,
         onProgress: scheduleTick,
       })
-        .then(() => scheduleTick())
-        .catch((err) => console.error('[masiva] orchestrate error:', err));
-      return json(res, 200, { ok: true, started: true, mode, agents });
+        .catch((err) => console.error('[masiva] orchestrate error:', err))
+        .finally(() => {
+          activeOrchestrations.delete(runId);
+          scheduleTick();
+        });
+      return json(res, 200, { ok: true, started: true, runId, mode, agents });
+    }
+    if (p === '/api/orchestrate/stop') {
+      const targetId = typeof body.runId === 'string' ? body.runId.trim() : '';
+      const stopped: string[] = [];
+      const targets: Array<[string, { ctrl: AbortController; agents: string[] }]> = targetId
+        ? (() => {
+            const entry = activeOrchestrations.get(targetId);
+            return entry ? [[targetId, entry]] : [];
+          })()
+        : [...activeOrchestrations.entries()];
+      for (const [id, entry] of targets) {
+        entry.ctrl.abort();
+        for (const ag of entry.agents) {
+          activeSvc.setAgentActivity(ag, 'idle');
+        }
+        activeOrchestrations.delete(id);
+        stopped.push(id);
+      }
+      scheduleTick();
+      return json(res, 200, { ok: true, stopped });
     }
     json(res, 404, { error: 'not found' });
   }

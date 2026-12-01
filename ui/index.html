@@ -4,32 +4,33 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Masiva Labs Open Source</title>
+  <link rel="icon" type="image/png" href="/icons/masivalabs-logo.png" />
   <link rel="stylesheet" href="/styles/base.css" />
   <link rel="stylesheet" href="/styles/app.css" />
   <meta name="masivalabs-token" content="__MASIVALABS_TOKEN__" />
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
+    <defs>
+      <filter id="liquid-glass-refract" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.014 0.018" numOctaves="2" seed="7" result="noise" />
+        <feGaussianBlur in="noise" stdDeviation="2.8" result="softNoise" />
+        <feDisplacementMap in="SourceGraphic" in2="softNoise" scale="14" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
+
   <div class="ambient-bg" aria-hidden="true">
     <div class="ambient-aurora"></div>
-    <div class="ambient-dots"></div>
   </div>
 
   <div class="app-shell">
     <aside id="sidebar" class="sidebar" aria-label="Ana menü">
       <div class="sidebar-head">
         <div class="sidebar-brand" title="Masiva Labs Open Source">
-          <svg class="brand-dots" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-            <circle cx="5.5" cy="6.5" r="2.1" />
-            <circle cx="5.5" cy="12" r="2.1" />
-            <circle cx="5.5" cy="17.5" r="2.1" />
-            <circle cx="12" cy="10.2" r="2.2" />
-            <circle cx="18.5" cy="6.5" r="2.1" />
-            <circle cx="18.5" cy="12" r="2.1" />
-            <circle cx="18.5" cy="17.5" r="2.1" />
-          </svg>
           <span class="sidebar-label">Masiva Labs Open Source</span>
         </div>
-        <button type="button" id="btn-sidebar-toggle" class="sidebar-toggle" title="Menüyü Genişlet / Daralt" aria-expanded="false">
+        <button type="button" id="btn-sidebar-toggle" class="sidebar-toggle" data-i18n-title="nav.toggleSidebar" title="Menüyü Genişlet / Daralt" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="3" />
             <path d="M9 4v16" />
@@ -37,37 +38,38 @@
         </button>
       </div>
 
-      <button type="button" id="btn-create-project-wizard" class="sidebar-new-chat" title="Create Project">
+      <button type="button" id="btn-create-project-wizard" class="sidebar-new-chat" data-i18n-title="nav.createProject" title="Create Project">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
           <path d="M12 11v6M9 14h6" />
         </svg>
-        <span class="sidebar-label">Create Project</span>
+        <span class="sidebar-label" data-i18n="nav.createProject">Proje Oluştur</span>
       </button>
 
-      <button type="button" id="btn-new-chat" class="sidebar-new-chat" title="Yeni Sohbet">
+      <button type="button" id="btn-new-chat" class="sidebar-new-chat" data-i18n-title="nav.newChat" title="Yeni Sohbet">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>
-        <span class="sidebar-label">Yeni Sohbet</span>
+        <span class="sidebar-label" data-i18n="nav.newChat">Yeni Sohbet</span>
       </button>
 
       <nav class="sidebar-nav" aria-label="Görünümler">
-        <button type="button" class="sidebar-nav-btn" data-view="agents" title="Agents">
+        <button type="button" class="sidebar-nav-btn" data-view="agents" data-i18n-title="nav.agents" title="Agents">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="6" cy="6" r="2.5" />
-            <circle cx="18" cy="6" r="2.5" />
-            <circle cx="12" cy="18" r="2.5" />
-            <path d="M8 7.5 11 16m5-8.5L13 16M8.5 6h7" />
+            <path d="M12 3v3" />
+            <rect x="4" y="6" width="16" height="12" rx="3.5" />
+            <circle cx="9.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+            <circle cx="14.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+            <path d="M9 15.5h6M2 11h2M20 11h2" />
           </svg>
-          <span class="sidebar-label">Agents</span>
+          <span class="sidebar-label" data-i18n="nav.agents">Ajanlar</span>
         </button>
-        <button type="button" class="sidebar-nav-btn is-disabled-nav" data-view="artifacts" disabled title="Artifacts (Yakında)">
+        <button type="button" class="sidebar-nav-btn is-disabled-nav" data-view="artifacts" disabled data-i18n-title="nav.artifactsSoon" title="Artifacts (Yakında)">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3z" />
             <path d="M12 12l8-4.5M12 12v9M12 12 4 7.5" />
           </svg>
-          <span class="sidebar-label">Artifacts</span>
+          <span class="sidebar-label" data-i18n="nav.artifacts">Çıktılar</span>
         </button>
         <button type="button" class="sidebar-nav-btn" data-toggle-customization="1" title="Customization" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -81,48 +83,34 @@
             <line x1="8" x2="8" y1="10" y2="14" />
             <line x1="16" x2="16" y1="18" y2="22" />
           </svg>
-          <span class="sidebar-label">Customization</span>
+          <span class="sidebar-label" data-i18n="nav.customization">Özelleştirme</span>
           <svg class="cust-chev sidebar-label" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="margin-left:auto"><path d="m4 6 4 4 4-4"/></svg>
         </button>
         <div id="customization-submenu" class="sidebar-submenu" aria-hidden="true">
           <button type="button" class="sidebar-nav-btn sidebar-sub-btn" data-cust-open="skills">
-            <span class="sidebar-label">Skills</span>
+            <span class="sidebar-label" data-i18n="nav.skills">Yetenekler</span>
           </button>
           <button type="button" class="sidebar-nav-btn sidebar-sub-btn" data-cust-open="tasks">
-            <span class="sidebar-label">Tasks</span>
+            <span class="sidebar-label" data-i18n="nav.tasks">Görevler</span>
           </button>
           <button type="button" class="sidebar-nav-btn sidebar-sub-btn" data-cust-open="plugins">
-            <span class="sidebar-label">Plugins</span>
+            <span class="sidebar-label" data-i18n="nav.plugins">Eklentiler</span>
           </button>
         </div>
-        <button type="button" class="sidebar-nav-btn" data-view="canvas" title="Canvas">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="14" rx="2.5" />
-            <path d="M8 21h8M12 18v3M7 13l3-3 3 2.5 4-4.5" />
-          </svg>
-          <span class="sidebar-label">Canvas</span>
-        </button>
-        <a href="/simple" id="btn-simple-view" class="sidebar-nav-btn" title="Sade Bugün Görünümü">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="8" />
-            <path d="M12 8v4l2.5 2.5" />
-          </svg>
-          <span class="sidebar-label">Bugün (Sade)</span>
-        </a>
       </nav>
 
       <div class="sidebar-scroll">
         <section class="sidebar-section">
           <div class="sidebar-section-head">
-            <span class="sidebar-label">Projects</span>
-            <button type="button" id="btn-new-project" class="sidebar-mini-btn" title="Yeni Proje / Klasör Aç">+</button>
+            <span class="sidebar-label" data-i18n="nav.projects">Projeler</span>
+            <button type="button" id="btn-new-project" class="sidebar-mini-btn" data-i18n-title="nav.newProjectTitle" title="Yeni Proje / Klasör Aç">+</button>
           </div>
           <div id="sidebar-projects" class="sidebar-list"></div>
         </section>
 
         <section class="sidebar-section">
           <div class="sidebar-section-head">
-            <span class="sidebar-label">Conversations</span>
+            <span class="sidebar-label" data-i18n="nav.conversations">Sohbetler</span>
           </div>
           <div id="sidebar-chats" class="sidebar-list"></div>
         </section>
@@ -131,11 +119,11 @@
       <div class="sidebar-foot">
         <div id="sidebar-usage" class="sidebar-usage-card"></div>
         <div class="sidebar-profile-foot">
-          <button type="button" id="btn-profile-open" class="sidebar-profile-btn" data-view="profile" title="Profil & Kullanım">
+          <button type="button" id="btn-profile-open" class="sidebar-profile-btn" data-view="profile" data-i18n-title="nav.profileTitle" title="Profil & Kullanım">
             <span class="profile-avatar-dot">M</span>
-            <span class="sidebar-label">Profil</span>
+            <span class="sidebar-label" data-i18n="nav.profile">Profil</span>
           </button>
-          <button type="button" id="btn-settings-quick" class="sidebar-mini-btn" data-view="settings" title="Ayarlar (Ctrl+,)">
+          <button type="button" id="btn-settings-quick" class="sidebar-mini-btn" data-view="settings" data-i18n-title="nav.settingsTitle" title="Ayarlar (Ctrl+,)">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
@@ -158,24 +146,23 @@
 
         <div id="top-mode-switch" class="mode-switch" data-active="direct" role="tablist" aria-label="Çalışma modu">
           <div id="mode-switch-thumb" class="mode-switch-thumb" aria-hidden="true"></div>
-          <button type="button" class="mode-switch-btn" data-top-mode="direct" role="tab">Direct</button>
-          <button type="button" class="mode-switch-btn" data-top-mode="task" role="tab">Task</button>
+          <button type="button" class="mode-switch-btn" data-top-mode="direct" role="tab" data-i18n="top.direct">Direct</button>
+          <button type="button" class="mode-switch-btn" data-top-mode="task" role="tab" data-i18n="top.task">Görev</button>
         </div>
 
         <div class="topbar-right">
-          <button type="button" class="pill-chip" id="btn-incognito-chat" title="Geçici Sohbet (24 saat sonra otomatik silinir)">
+          <button type="button" class="pill-chip" id="btn-incognito-chat" data-i18n-title="top.incognitoTitle" title="Geçici Sohbet (24 saat sonra otomatik silinir)">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/></svg>
-            <span id="incognito-btn-label">Geçici</span>
+            <span id="incognito-btn-label" data-i18n="top.incognito">Geçici</span>
           </button>
-          <button type="button" class="pill-chip accent-chip" id="btn-handoff-quick" title="Bağlamı başka ajana devret">
+          <button type="button" class="pill-chip accent-chip" id="btn-handoff-quick" data-i18n="top.handoff" data-i18n-title="top.handoffTitle" title="Bağlamı başka ajana devret">
             Limit Devri
           </button>
-          <button type="button" class="pill-chip right-toggle-btn" id="btn-right-toggle" title="Sağ Panel (Canlı, Hafıza, Kilitler, Dosyalar)" aria-expanded="true">
+          <button type="button" class="pill-chip right-toggle-btn" id="btn-right-toggle" data-i18n-title="top.rightPanelTitle" title="Sağ Panel (Canlı, Canvas, Kaynaklar, Dosyalar)" aria-expanded="true">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="3" />
               <path d="M15 4v16" />
             </svg>
-            <span class="rail-badge" id="locks-badge" hidden>0</span>
           </button>
         </div>
       </header>
@@ -185,12 +172,12 @@
       <section id="stream-wrap" class="stream-wrap">
         <nav id="msg-minimap-rail" class="msg-minimap-rail" aria-label="Mesaj gezintisi"></nav>
         <div id="hero-empty" class="hero-empty">
-          <h1 class="hero-title">Nereden başlayalım?</h1>
-          <p class="hero-sub">Çoklu ajan kodlama, otomatik diff denetimi ve sıfır kopyala-yapıştır bağlam devri.</p>
+          <h1 class="hero-title" data-i18n="hero.title">Nereden başlayalım?</h1>
+          <p class="hero-sub" data-i18n="hero.sub">Çoklu ajan kodlama, otomatik diff denetimi ve sıfır kopyala-yapıştır bağlam devri.</p>
           <div class="quick-prompts">
-            <button type="button" class="quick-chip" data-top-mode="task" data-submode="debate" data-prompt="Bu projenin mevcut mimarisini inceleyip riskleri ve en temiz sonraki adımı çıkarın.">Mimari İstişare</button>
-            <button type="button" class="quick-chip" data-top-mode="task" data-submode="code_review" data-prompt="Son değişiklikleri veya hedef modülü inceleyip iyileştirme önerisi ve test planı üretin.">Kodla → İncele</button>
-            <button type="button" class="quick-chip" data-open-rp="memory">Limit Devri Özeti</button>
+            <button type="button" class="quick-chip" data-top-mode="task" data-submode="debate" data-i18n="hero.qArch" data-i18n-prompt="hero.qArchPrompt" data-prompt="Bu projenin mevcut mimarisini inceleyip riskleri ve en temiz sonraki adımı çıkarın.">Mimari İstişare</button>
+            <button type="button" class="quick-chip" data-top-mode="task" data-submode="code_review" data-i18n="hero.qReview" data-i18n-prompt="hero.qReviewPrompt" data-prompt="Son değişiklikleri veya hedef modülü inceleyip iyileştirme önerisi ve test planı üretin.">Kodla → İncele</button>
+            <button type="button" class="quick-chip" data-open-rp="memory" data-i18n="hero.qHandoff">Limit Devri Özeti</button>
           </div>
         </div>
 
@@ -207,10 +194,12 @@
           <div id="mcp-target-popover" class="model-popover mcp-target-popover" aria-hidden="true"></div>
           <div id="model-popover" class="model-popover" aria-hidden="true"></div>
 
-          <form id="composer-form" class="composer-pill">
+          <div class="composer-glass-ring">
+            <form id="composer-form" class="composer-pill">
             <textarea
               id="prompt-input"
               rows="1"
+              data-i18n-placeholder="comp.placeholder"
               placeholder="Ajanlara görev ver..."
               autocomplete="off"
               spellcheck="false"
@@ -218,28 +207,30 @@
 
             <div class="composer-bar">
               <div class="composer-tools">
-                <button type="button" id="btn-composer-plus" class="plus-btn" title="Ekle / Yükle" aria-expanded="false">+</button>
+                <button type="button" id="btn-composer-plus" class="plus-btn" data-i18n-title="comp.plusTitle" title="Ekle / Yükle" aria-expanded="false">+</button>
                 <div id="task-submode-slot"></div>
-                <button type="button" id="btn-write-toggle" class="tool-toggle" hidden title="Yazıcı ajanın dosyaları düzenlemesine izin ver">
+                <button type="button" id="btn-write-toggle" class="tool-toggle" hidden data-i18n="comp.writeToggle" data-i18n-title="comp.writeToggleTitle" title="Yazıcı ajanın dosyaları düzenlemesine izin ver">
                   Dosya Yazma
                 </button>
-                <button type="button" id="btn-mcp-target" class="tool-toggle" hidden title="Bitince IDE MCP ajanına devret">
+                <button type="button" id="btn-mcp-target" class="tool-toggle" hidden data-i18n="comp.mcpTarget" data-i18n-title="comp.mcpTargetTitle" title="Bitince IDE MCP ajanına devret">
                   → IDE MCP
                 </button>
               </div>
 
               <div class="composer-actions">
                 <button type="button" id="btn-model-trigger" class="model-trigger" aria-expanded="false">
-                  <span id="model-trigger-content">Ajan Seç</span>
+                  <span id="model-trigger-content" data-i18n="comp.selectAgent">Ajan Seç</span>
                   <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m4 6 4 4 4-4"/></svg>
                 </button>
-                <button type="submit" id="btn-send" class="send-btn" title="Gönder">→</button>
+                <button type="submit" id="btn-send" class="send-btn" data-i18n-title="comp.sendTitle" title="Gönder">→</button>
+                <button type="button" id="btn-stop" class="stop-btn" data-i18n-title="comp.stopTitle" title="Durdur" hidden>■</button>
               </div>
             </div>
-          </form>
+            </form>
+          </div>
 
           <div class="composer-meta">
-            Mod: <strong id="meta-mode-label">Direct</strong> · <span id="meta-status-text">Hazır</span>
+            <span data-i18n="comp.modeLabel">Mod</span>: <strong id="meta-mode-label">Direct</strong> · <span id="meta-status-text" data-i18n="comp.ready">Hazır</span>
           </div>
 
           <input type="file" id="file-upload-input" accept="image/*" hidden />
@@ -249,15 +240,13 @@
     </main>
 
     <aside id="right-panel" class="right-panel is-open" aria-hidden="false" aria-label="Sağ panel">
-      <div id="rp-resize-handle" class="rp-resize-handle" title="Genişletmek için sürükle"></div>
+      <div id="rp-resize-handle" class="rp-resize-handle" data-i18n-title="rp.resizeTitle" title="Genişletmek için sürükle"></div>
       <div class="rp-head">
         <div class="rp-tabs" role="tablist">
-          <button type="button" class="rp-tab active" data-rp-tab="live" role="tab">Canlı</button>
-          <button type="button" class="rp-tab" data-rp-tab="canvas" role="tab">Canvas</button>
-          <button type="button" class="rp-tab" data-rp-tab="memory" role="tab">Hafıza</button>
-          <button type="button" class="rp-tab" data-rp-tab="sources" role="tab">Kaynaklar</button>
-          <button type="button" class="rp-tab" data-rp-tab="locks" role="tab">Kilitler</button>
-          <button type="button" class="rp-tab" data-rp-tab="files" role="tab">Dosyalar</button>
+          <button type="button" class="rp-tab active" data-rp-tab="live" role="tab" data-i18n="rp.live">Canlı</button>
+          <button type="button" class="rp-tab" data-rp-tab="canvas" role="tab" data-i18n="rp.canvas">Canvas</button>
+          <button type="button" class="rp-tab" data-rp-tab="sources" role="tab" data-i18n="rp.sources">Kaynaklar</button>
+          <button type="button" class="rp-tab" data-rp-tab="files" role="tab"><span data-i18n="rp.files">Dosyalar</span> <span id="files-badge" class="rail-badge" hidden>0</span></button>
         </div>
       </div>
       <div id="right-panel-body" class="rp-body"></div>
@@ -267,7 +256,7 @@
       <div class="view-card">
         <div class="view-head">
           <h2 id="view-title"></h2>
-          <button type="button" id="btn-view-close" class="icon-close" title="Kapat">×</button>
+          <button type="button" id="btn-view-close" class="icon-close" data-i18n-title="view.close" title="Kapat">×</button>
         </div>
         <div id="view-body" class="view-body"></div>
       </div>
@@ -277,15 +266,15 @@
       <div class="search-card">
         <div class="search-head">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="search-input" class="search-input" placeholder="Sohbet, proje, ayar veya ajan ara... (Ctrl+F)" autocomplete="off" />
-          <button type="button" class="custom-searchbar-clear" data-clear-input="search-input" title="Temizle">×</button>
+          <input id="search-input" class="search-input" data-i18n-placeholder="set.searchPlaceholder" placeholder="Sohbet, proje, ayar veya ajan ara... (Ctrl+F)" autocomplete="off" />
+          <button type="button" class="custom-searchbar-clear" data-clear-input="search-input" data-i18n-title="set.clear" title="Temizle">×</button>
           <span class="kbd-hint">ESC</span>
         </div>
         <div id="search-results" class="search-results"></div>
       </div>
     </div>
 
-    <button type="button" id="selection-quote-btn" class="selection-quote-btn" hidden title="Seçili metni yanıtla">“”</button>
+    <button type="button" id="selection-quote-btn" class="selection-quote-btn" hidden data-i18n-title="set.quoteReply" title="Seçili metni yanıtla">“”</button>
     <div id="toast" class="toast" hidden></div>
   </div>
 

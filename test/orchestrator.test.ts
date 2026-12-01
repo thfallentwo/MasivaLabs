@@ -260,4 +260,46 @@ describe('multi-agent orchestrator', () => {
     ]);
     expect(res.synthesis).toContain('Done: login form ready.');
   });
+
+  it('runs orchestration: hands off to MCP IDE agent (antigravity) via ideWaitingTurn on Allow', async () => {
+    const root = tmpRoot();
+    const svc = new MasivaLabs(openDb(':memory:'), { root });
+    const calledAgents: string[] = [];
+
+    const mockRunner: UnifiedRunnerFn = async (_root, agent, prompt) => {
+      calledAgents.push(agent);
+      if (agent === 'codex' && prompt.includes('TEAM WORKERS AVAILABLE')) {
+        return {
+          ok: true,
+          reply: 'Plan: Antigravity dosyayı oluşturacak.\n[ASSIGN_AGENT agent="antigravity" task="Create demo.txt"]',
+          transport: 'cli',
+        };
+      }
+      throw new Error(`Unexpected runner call for ${agent}`);
+    };
+
+    const orcPromise = runOrchestration(
+      svc,
+      {
+        mode: 'orchestration',
+        prompt: 'Create demo.txt via Antigravity',
+        agents: ['codex', 'antigravity'],
+        roleByAgent: { codex: 'Master', antigravity: 'Builder' },
+        approvalPollMs: 25,
+      },
+      mockRunner,
+    );
+
+    await new Promise((r) => setTimeout(r, 40));
+    const pending = svc.pendingApprovals();
+    expect(pending).toHaveLength(1);
+    expect(pending[0].description).toBe('codex will assign Create demo.txt to antigravity, do you accept?');
+    svc.resolveApproval(pending[0].id, 'approve');
+
+    const res = await orcPromise;
+    expect(calledAgents).toEqual(['codex']);
+    expect(res.pausedForIde).toBe(true);
+    expect(res.ideWaitingTurn?.targetAgent).toBe('antigravity');
+    expect(res.turns.map((t) => t.role)).toEqual(['master-plan', 'ide-waiting']);
+  });
 });

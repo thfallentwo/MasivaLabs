@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { addAgentMemory, extractSaveMemoryTags } from './agentMemory';
 import { describeAgent, MCP_IDE_AGENTS, normalizeAgent } from './agents';
 import { runAgentUnified, type UnifiedRunResult } from './apiRunner';
 import {
@@ -109,6 +110,8 @@ export async function runOrchestration(
     mode: OrchestrationMode;
     prompt: string;
     agents: string[];
+    runId?: string;
+    signal?: AbortSignal;
     allowWrite?: boolean;
     mcpTarget?: string;
     extraContext?: string;
@@ -128,7 +131,7 @@ export async function runOrchestration(
   const agents = [...new Set((input.agents ?? []).map((a) => normalizeAgent(a)).filter((a) => a && a !== 'human' && a !== 'all'))];
   if (!agents.length) throw new Error('at least one runnable agent is required');
 
-  const runId = `orc-${crypto.randomUUID().slice(0, 8)}`;
+  const runId = input.runId?.trim() || `orc-${crypto.randomUUID().slice(0, 8)}`;
   const onProgress = input.onProgress;
   const runTracked = async (
     ag: string,
@@ -139,7 +142,23 @@ export async function runOrchestration(
     svc.setAgentActivity(ag, 'working', activityLabel);
     onProgress?.();
     try {
-      return await runnerFn(svc.root, ag, taskPrompt, opts);
+      const res = await runnerFn(svc.root, ag, taskPrompt, opts);
+      if (res.ok && res.reply) {
+        const { cleaned, memories } = extractSaveMemoryTags(res.reply);
+        if (memories.length) {
+          svc.setAgentActivity(ag, 'working', 'Updating memory');
+          onProgress?.();
+          for (const m of memories) {
+            try {
+              addAgentMemory(svc.root, ag, m, 'agent');
+            } catch {
+              /* ignore memory write error */
+            }
+          }
+          return { ...res, reply: cleaned || res.reply };
+        }
+      }
+      return res;
     } finally {
       svc.setAgentActivity(ag, 'idle');
       onProgress?.();
@@ -153,6 +172,13 @@ export async function runOrchestration(
     ? ' DESIGN MODE ACTIVE: Output a clean, interactive, self-contained HTML + CSS design inside ONE ```html code block (with <style>...</style> inside or inline styles, responsive frames, cards, buttons, and clear readable elements). Briefly explain the design in 1-2 lines outside the block.'
     : '';
   const turns: OrchestrationTurn[] = [];
+  const isAborted = (): boolean => Boolean(input.signal?.aborted);
+  const abortedResult = (): OrchestrationResult => ({
+    runId,
+    mode: effectiveMode,
+    turns,
+    synthesis: '[Durduruldu]',
+  });
   const missionId = input.missionId?.trim() || undefined;
   const roleByAgent = input.roleByAgent ?? {};
   if (effectiveMode === 'orchestration') {
@@ -199,6 +225,7 @@ export async function runOrchestration(
   };
 
   if (effectiveMode === 'direct') {
+    if (isAborted()) return abortedResult();
     const ag = agents[0];
     const missionNote = buildMissionInjection();
     const fullPrompt = `${sharedContext}\n\nUSER TASK:\n${prompt}${missionNote ? `\n\n${missionNote}` : ''}`;
@@ -210,11 +237,13 @@ export async function runOrchestration(
     const text = res.ok && res.reply ? res.reply : `[Hata] ${res.error || 'Yanıt alınamadı'}`;
     turns.push({ round: 1, role: 'direct', agent: ag, text, transport: res.transport, error: res.ok ? undefined : res.error });
     emitRoom(ag, 'human', text);
+    if (isAborted()) return abortedResult();
     if (res.ok && res.reply) captureMissionHandoff(ag, res.reply);
     return { runId, mode: effectiveMode, turns, handoffPackets: recordedPackets.length ? recordedPackets : undefined };
   }
 
   if (effectiveMode === 'debate') {
+    if (isAborted()) return abortedResult();
     // Round 1: independent technical positions
     const r1Results = await Promise.all(
       agents.map(async (ag) => {
@@ -231,6 +260,7 @@ export async function runOrchestration(
       }),
     );
     turns.push(...r1Results);
+    if (isAborted()) return abortedResult();
 
     // Round 2: cross-critique seeing all Round 1 answers
     const r1Transcript = r1Results.map((t) => `[${t.agent}]: ${t.text}`).join('\n\n');
@@ -248,6 +278,7 @@ export async function runOrchestration(
       }),
     );
     turns.push(...r2Results);
+    if (isAborted()) return abortedResult();
 
     // Synthesis by the lead agent
     const lead = agents[0];
@@ -260,6 +291,7 @@ export async function runOrchestration(
     const synthesis =
       synthRes.ok && synthRes.reply ? synthRes.reply : r2Results.map((t) => `${t.agent}: ${t.text.slice(0, 180)}`).join(' | ');
     emitRoom(lead, 'human', `[İstişare Özeti] ${synthesis}`);
+    if (isAborted()) return abortedResult();
     try {
       appendMemoryDecision(svc.root, lead, synthesis.slice(0, 400));
     } catch {
@@ -269,6 +301,7 @@ export async function runOrchestration(
   }
 
   if (effectiveMode === 'code_review') {
+    if (isAborted()) return abortedResult();
     const coder = agents[0];
     const reviewer = agents[1];
     const coderMissionNote = buildMissionInjection();
@@ -289,6 +322,7 @@ export async function runOrchestration(
     });
     emitRoom(coder, 'human', `[Kodlama Çıktısı${reviewer ? ` -> ${reviewer}` : ''}] ${coderText}`);
     if (codeRes.ok && codeRes.reply) captureMissionHandoff(coder, codeRes.reply, reviewer);
+    if (isAborted()) return abortedResult();
 
     const diffSummary = getGitDiffSummary(svc.root, 2500);
     let reviewText = '';
@@ -310,6 +344,7 @@ export async function runOrchestration(
       });
       emitRoom(reviewer, 'human', `[İnceleme (${coder})] ${reviewText}`);
       if (revRes.ok && revRes.reply) captureMissionHandoff(reviewer, revRes.reply);
+      if (isAborted()) return abortedResult();
     }
 
     const synthesis = reviewText ? `Coder (${coder}): ${coderText.slice(0, 180)} | Review (${reviewer}): ${reviewText.slice(0, 220)}` : coderText.slice(0, 350);
@@ -346,6 +381,7 @@ export async function runOrchestration(
   }
 
   if (effectiveMode === 'orchestration') {
+    if (isAborted()) return abortedResult();
     const master = agents[0];
     const workers = agents.slice(1);
     const workerListStr = workers.length
@@ -356,17 +392,18 @@ export async function runOrchestration(
     const masterPlanPrompt =
       `${sharedContext}\n\nUSER TASK:\n${prompt}\n\nTEAM WORKERS AVAILABLE: ${workerListStr}` +
       (masterMissionNote ? `\n\n${masterMissionNote}` : '') +
-      `\n\nYou are the Master coordinator (${master}). Introduce yourself briefly as Master.` +
+      `\n\nYou are the Master coordinator (${master}). Do NOT introduce yourself or repeat your role; jump straight to the plan or action.` +
       (hasWorkers
-        ? `\nPHASE 1 RULE (PLANNING ONLY): Do NOT write the implementation code or complete the worker's task yourself in Phase 1. ` +
-          `Analyze the request, state your plan briefly, and output this exact tag on its own line to delegate:\n` +
+        ? `\nPHASE 1 RULE (PLANNING & DELEGATION): Do NOT write the implementation code or complete the worker's task yourself in Phase 1. ` +
+          `Do NOT complain about missing MCP tools (lock_file, post_status, ask_agent) — the Masiva Labs engine automatically handles user approval and MCP/CLI delivery for you. ` +
+          `State your brief plan in 1-2 lines, output this exact tag on its own line to delegate:\n` +
           `[ASSIGN_AGENT agent="<worker_id>" task="<clear subtask>"]\n` +
           `Use one of the exact worker IDs (${workers.join(', ')}) and STOP immediately after the tag.`
         : `\nComplete the task directly yourself.`);
 
     const masterRes = await runTracked(master, 'Master planı hazırlıyor', masterPlanPrompt, {
       systemPrompt:
-        `You are the Master coordinator in Masiva Labs orchestration mode. Always introduce yourself as Master. ` +
+        `You are the Master coordinator in Masiva Labs orchestration mode. Never repeat self-introductions like "Ben Master koordinatörüyüm"; be direct and concise. ` +
         (hasWorkers
           ? `In Phase 1, ONLY plan and delegate using [ASSIGN_AGENT agent="..." task="..."]; do NOT do the worker's coding yourself. `
           : '') +
@@ -385,6 +422,7 @@ export async function runOrchestration(
     });
     emitRoom(master, 'human', `[Master Plan] ${masterText}`);
     if (masterRes.ok && masterRes.reply) captureMissionHandoff(master, masterText);
+    if (isAborted()) return abortedResult();
 
     const assigned = parseAssignAgentTag(masterText, workers);
     const requestedTarget = assigned?.agent ?? '';
@@ -415,14 +453,79 @@ export async function runOrchestration(
     onProgress?.();
 
     const pollMs = Math.max(25, input.approvalPollMs ?? 300);
+    const waitPoll = (ms: number) =>
+      new Promise<void>((resolve) => {
+        if (isAborted()) return resolve();
+        const onAbort = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          input.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        input.signal?.addEventListener('abort', onAbort, { once: true });
+      });
     let resolved = svc.getApproval(approval.id);
     while (resolved && resolved.status === 'pending') {
-      await new Promise((r) => setTimeout(r, pollMs));
+      if (isAborted()) return abortedResult();
+      await waitPoll(pollMs);
+      if (isAborted()) return abortedResult();
       svc.sweepExpiredApprovals();
       resolved = svc.getApproval(approval.id);
     }
+    if (isAborted()) return abortedResult();
 
     if (resolved?.status === 'approved') {
+      if (MCP_IDE_AGENTS.has(requestedTarget)) {
+        const liveDiff = getGitDiffSummary(svc.root, 1500);
+        const liveLocks = svc.state().locks.map((l) => ({ file: l.file, agent: l.agent }));
+        const copyableBrief = buildCopyableIdeBrief({
+          targetAgent: requestedTarget,
+          targetRole: roleByAgent[requestedTarget],
+          fromAgent: master,
+          goal: requestedTask,
+          packet: activeHandoff,
+          gitDiffSummary: liveDiff,
+          activeLocks: liveLocks,
+        });
+        const waitTurn = createIdeHandoffTurn(svc.root, {
+          missionId: missionId || 'default',
+          targetAgent: requestedTarget,
+          targetRole: roleByAgent[requestedTarget],
+          fromAgent: master,
+          goal: requestedTask,
+          packetId: activeHandoff?.id,
+          copyableBrief,
+        });
+        recordHandoff(svc.root, {
+          from: master,
+          to: requestedTarget,
+          goal: requestedTask,
+          notes: prompt.slice(0, 300),
+        });
+        emitRoom(
+          master,
+          requestedTarget,
+          `[BEKLENİYOR (${requestedTarget}${roleByAgent[requestedTarget] ? ` · ${roleByAgent[requestedTarget]}` : ''})] Görev devredildi: ${requestedTask}\nIDE/MCP ajanının görevi devralması bekleniyor.`,
+        );
+        turns.push({
+          round: 2,
+          role: 'ide-waiting',
+          agent: requestedTarget,
+          text: `${requestedTarget} (IDE) sırası geldi — MCP devri bekleniyor: ${requestedTask}`,
+          transport: 'mcp_ide',
+        });
+        return {
+          runId,
+          mode: effectiveMode,
+          turns,
+          synthesis: `${requestedTarget} için MCP görev devri oluşturuldu: ${requestedTask}`,
+          handoffPackets: recordedPackets.length ? recordedPackets : undefined,
+          pausedForIde: true,
+          ideWaitingTurn: waitTurn,
+        };
+      }
       const workerMissionNote = buildMissionInjection();
       const workerPrompt =
         `${sharedContext}\n\nMASTER (${master}) ASSIGNED SUBTASK:\n${requestedTask}\n\nOVERALL GOAL:\n${prompt}` +
@@ -443,6 +546,7 @@ export async function runOrchestration(
         error: workerRes.ok ? undefined : workerRes.error,
       });
       emitRoom(requestedTarget, master, `[${requestedTarget}] ${workerText}`);
+      if (isAborted()) return abortedResult();
 
       const consultQuestion = parseConsultMasterTag(workerText);
       if (consultQuestion) {
@@ -459,6 +563,7 @@ export async function runOrchestration(
           guidanceRes.ok && guidanceRes.reply ? guidanceRes.reply : 'Devam et ve mevcut bağlamla en temiz çözümü üret.';
         turns.push({ round: 3, role: 'master-consult', agent: master, text: guidanceText, transport: guidanceRes.transport });
         emitRoom(master, requestedTarget, `[Master Danışma] ${guidanceText}`);
+        if (isAborted()) return abortedResult();
 
         const retryRes = await runTracked(
           requestedTarget,
@@ -474,6 +579,7 @@ export async function runOrchestration(
           turns.push({ round: 4, role: 'worker-final', agent: requestedTarget, text: workerText, transport: retryRes.transport });
           emitRoom(requestedTarget, master, `[${requestedTarget} Güncel] ${workerText}`);
         }
+        if (isAborted()) return abortedResult();
       }
 
       const synthRes = await runTracked(
@@ -488,6 +594,7 @@ export async function runOrchestration(
       const synthesis = synthRes.ok && synthRes.reply ? synthRes.reply : workerText;
       turns.push({ round: turns.length + 1, role: 'master-synthesis', agent: master, text: synthesis, transport: synthRes.transport });
       emitRoom(master, 'human', `[Orkestrasyon Özeti] ${synthesis}`);
+      if (isAborted()) return abortedResult();
       try {
         appendMemoryDecision(svc.root, master, synthesis.slice(0, 400));
       } catch {
@@ -523,6 +630,7 @@ export async function runOrchestration(
       error: selfRes.ok ? undefined : selfRes.error,
     });
     emitRoom(master, 'human', `[Master Kendisi Tamamladı] ${selfText}`);
+    if (isAborted()) return abortedResult();
     try {
       appendMemoryDecision(svc.root, master, selfText.slice(0, 400));
     } catch {
@@ -540,6 +648,7 @@ export async function runOrchestration(
   // 'relay': each agent receives the accumulated output + structured handoff packet from previous steps
   let prevOutput = '';
   for (let i = 0; i < agents.length; i++) {
+    if (isAborted()) return abortedResult();
     const ag = agents[i];
     const nextAg = agents[i + 1];
     if (missionId && MCP_IDE_AGENTS.has(ag)) {
@@ -619,6 +728,7 @@ export async function runOrchestration(
       captureMissionHandoff(ag, res.reply, nextAg);
     }
   }
+  if (isAborted()) return abortedResult();
   const synthesis = prevOutput || turns[turns.length - 1]?.text;
   if (synthesis) {
     try {

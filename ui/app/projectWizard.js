@@ -11,10 +11,10 @@ import {
 
 const FIXED_ROLES = [
   { id: 'master', name: 'Master', description: 'Ana koordinatör; planlama ve görev dağılımını yönetir.' },
-  { id: 'cevirmen', name: 'Çevirmen', description: 'Dil çevirisi ve yerelleştirme tutarlılığını sağlar.' },
+  { id: 'coder', name: 'Coder', description: 'Özelliği kodlar ve testleri yazar.' },
+  { id: 'reviewer', name: 'Reviewer', description: 'Diff ve güvenlik incelemesi yapar.' },
+  { id: 'researcher', name: 'Researcher', description: 'Dokümantasyon ve teknik araştırma yapar.' },
   { id: 'design', name: 'Design', description: 'Arayüz, görsel hiyerarşi ve tasarım sistemini kurar.' },
-  { id: 'arastirmaci', name: 'Araştırmacı', description: 'Dokümantasyon, kaynak ve teknik doğrulama yapar.' },
-  { id: 'yayinci', name: 'Yayıncı', description: 'Çıktıyı derler, son kontrol ve yayın notlarını hazırlar.' },
 ];
 
 const START_CTAS = ['Yok etmeye başla!', 'Yaratmaya başla!', 'Pişirmeye başla!'];
@@ -93,6 +93,7 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
     iconQuery: '',
     selectedAgents: [],
     roles: FIXED_ROLES.map((r) => ({ ...r, agent: '', fixed: true })),
+    lastAssignedAgentsKey: null,
     openRoleIdx: null,
     newRoleName: '',
     newRoleDesc: '',
@@ -383,9 +384,25 @@ export async function openProjectWizard({ renderAll, showToast, readFileAsBase64
     }
 
     // Step 3: Set up roles (Custom role-agent picker; Master is required & locked)
+    const selSet = new Set(wiz.selectedAgents);
     const masterRole = wiz.roles.find((r) => r.id === 'master');
-    if (masterRole && (!masterRole.agent || !wiz.selectedAgents.includes(masterRole.agent))) {
+    if (masterRole && (!masterRole.agent || !selSet.has(masterRole.agent))) {
       masterRole.agent = wiz.selectedAgents[0] || '';
+    }
+    const agentsKey = wiz.selectedAgents.join('\0');
+    if (wiz.lastAssignedAgentsKey !== agentsKey) {
+      for (const r of wiz.roles) {
+        if (r.agent && !selSet.has(r.agent)) r.agent = '';
+      }
+      const assigned = new Set(wiz.roles.map((r) => r.agent).filter(Boolean));
+      const remaining = wiz.selectedAgents.filter((ag) => !assigned.has(ag));
+      for (const targetId of ['coder', 'reviewer']) {
+        const targetRole = wiz.roles.find((r) => r.id === targetId);
+        if (targetRole && !targetRole.agent && remaining.length) {
+          targetRole.agent = remaining.shift();
+        }
+      }
+      wiz.lastAssignedAgentsKey = agentsKey;
     }
 
     const renderRolePicker = (r, idx) => {
